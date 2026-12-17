@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Engine } from '@babylonjs/core';
+import type { AbstractEngine } from '@babylonjs/core';
 import { useScene } from '../../components/useScene';
 import { fmtKg } from '../../components/ui';
 import { findVehicle, getMission } from '../../engine/catalog';
@@ -39,8 +39,8 @@ export function LaunchScreen() {
     return new LaunchController({ mission, config: campaign.spacecraft, vehicle, plan: campaign.plan!, profile: v.context.profile, validation: v, seed: campaign.seed, attempt: campaign.attempt * 100 + window });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [window]);
-  const factory = useMemo(() => (e: Engine) => createLaunchPadScene(e, vehicle, campaign.spacecraft.installed), [vehicle, campaign.spacecraft.installed]);
-  const pad = useScene(`launch-pad-${campaign.attempt}`, factory);
+  const factory = useMemo(() => (e: AbstractEngine) => createLaunchPadScene(e, vehicle, campaign.spacecraft.installed, mission.id), [vehicle, campaign.spacecraft.installed, mission.id]);
+  const pad = useScene(`launch-pad-${campaign.attempt}-${window}`, factory);
   const [snap, setSnap] = useState<LaunchSnapshot>(() => ctrl.snapshot());
   const [camera, setCamera] = useState<PadCamera>('overview');
   const [paused, setPaused] = useState(false);

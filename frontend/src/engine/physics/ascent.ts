@@ -74,6 +74,7 @@ export class AscentSimulator {
   private active = 0;
   private fairingAttached: boolean;
   private coastUntil = -1;
+  private waitingForStageIgnition = false;
   private ignitionTime = 0;
   private maxQ = 0;
   private maxQReported = false;
@@ -236,6 +237,10 @@ export class AscentSimulator {
 
     const coasting = this.t < this.coastUntil;
     const { thrust, mdot } = coasting ? { thrust: 0, mdot: 0 } : this.computeThrust(atm.pressurePa);
+    if (this.waitingForStageIgnition && thrust > 0) {
+      this.waitingForStageIgnition = false;
+      this.log('stage-ignition', `Ignição: ${this.stages[this.active]?.spec.name}`);
+    }
     const mass = this.mass;
 
     // Liberação da plataforma quando o empuxo supera o peso
@@ -349,7 +354,7 @@ export class AscentSimulator {
     this.coastUntil = this.t + SEPARATION_COAST_S;
     next.burning = true;
     this.phase = 'staging';
-    this.events.push({ t: this.t + SEPARATION_COAST_S, id: 'stage-ignition', label: `Ignição: ${next.spec.name}` });
+    this.waitingForStageIgnition = true;
   }
 
   private checkTermination(alt: number): void {

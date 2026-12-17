@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
 import { sceneManager, type EngineStatus } from '../engine/core/SceneManager';
 import { canEnter, STAGE_LABEL, STAGE_ORDER, useCampaign } from '../store/campaignStore';
 import { StartScreen } from '../features/player/StartScreen';
+import { MissionAdvisor } from '../features/advisor/MissionAdvisor';
 import { MissionSelect } from '../features/missions/MissionSelect';
 import { HangarScreen } from '../features/spacecraft/HangarScreen';
 import { VehicleScreen } from '../features/launch-vehicles/VehicleScreen';
@@ -50,6 +51,7 @@ function TopBar() {
         })}
       </nav>
       <div className="sync" title={backend.lastSync ?? ''}><span className={`dot ${backend.online ? 'on' : ''}`} />{backend.message}</div>
+      <MissionAdvisor />
     </header>
   );
 }
@@ -72,14 +74,15 @@ function Screen() {
 }
 
 export function App() {
+  const gpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<EngineStatus>(sceneManager.status);
   const notice = useCampaign((s) => s.notice);
   const dismiss = useCampaign((s) => s.dismissNotice);
   useEffect(() => {
-    if (canvasRef.current) sceneManager.attach(canvasRef.current);
+    if (canvasRef.current && gpuCanvasRef.current) void sceneManager.attach(canvasRef.current, gpuCanvasRef.current);
     const unsub = sceneManager.subscribe(setStatus);
-    return () => { unsub(); };
+    return () => { unsub(); sceneManager.detach(); };
   }, []);
   useEffect(() => {
     if (!notice) return;
@@ -89,6 +92,7 @@ export function App() {
   return (
     <ErrorBoundary>
       <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
+      <canvas ref={gpuCanvasRef} className="render-canvas" style={{ visibility: "hidden" }} aria-hidden="true" />
       {status.loading && <div className="loading-bar" role="progressbar" aria-label="Carregando cena" />}
       <div className="app-shell">
         <TopBar />
@@ -98,11 +102,11 @@ export function App() {
           {status.degraded && <div className="panel small" style={{ position: 'absolute', right: 14, bottom: 80, padding: '4px 8px', pointerEvents: 'none' }}>Qualidade gráfica reduzida para manter a taxa de quadros ({Math.round(status.fps)} FPS)</div>}
         </main>
       </div>
-      {!status.webgl2 && (
+      {status.backend === 'unavailable' && (
         <div className="overlay-center">
           <div className="panel" style={{ padding: 20, maxWidth: 560 }}>
-            <h2>WebGL 2 indisponível</h2>
-            <p className="small">O Space Mission Architect renderiza o ambiente 3D com Babylon.js e exige WebGL 2. Ative a aceleração por hardware ou use uma versão recente do Chrome, Edge ou Firefox.</p>
+            <h2>Renderização 3D indisponível</h2>
+            <p className="small">O Space Mission Architect renderiza o ambiente 3D com Babylon.js e usa WebGPU ou WebGL 2. Ative a aceleração por hardware ou use uma versão recente do Chrome, Edge ou Firefox.</p>
           </div>
         </div>
       )}

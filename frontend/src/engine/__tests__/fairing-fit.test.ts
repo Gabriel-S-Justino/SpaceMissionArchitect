@@ -26,7 +26,7 @@ function setup() {
 function worstExcess(vehicleId: string, missionId: MissionId) {
   const { scene, mats } = setup();
   const rocket = buildRocket(scene, mats, getVehicle(vehicleId));
-  const probe = new ProbeModel(scene, mats, rocket.payload);
+  const probe = new ProbeModel(scene, mats, rocket.payload, missionId);
   probe.rebuild(referenceConfig(missionId).installed);
   probe.setDeployment(0);
   const scale = fitPayload(rocket, probe.root);
@@ -69,6 +69,19 @@ describe('sonda recolhida cabe na coifa do lançador', () => {
       });
     }
   }
+
+  it.each([
+    ['leo-climate', 'landsat-chamfer', 1],
+    ['lunar-he3', 'lro-rounded', 2],
+    ['jupiter-system', 'juno-hex', 3],
+  ] as const)('modela o barramento e as asas de %s', (mission, profile, wings) => {
+    const { scene, mats } = setup();
+    const probe = new ProbeModel(scene, mats, undefined, mission);
+    probe.rebuild(referenceConfig(mission).installed);
+    expect(probe.root.getChildMeshes().some(mesh => mesh.name.endsWith(profile + '-body'))).toBe(true);
+    expect(probe.root.getChildTransformNodes(false, node => /-wing\d+$/.test(node.name))).toHaveLength(wings);
+    scene.dispose();
+  });
 
   it('estendidos, os painéis abrem para fora do barramento', () => {
     const { scene, mats } = setup();

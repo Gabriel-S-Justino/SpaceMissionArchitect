@@ -15,7 +15,7 @@ export function MissionSelect() {
   const [assist, setAssist] = useState<AssistanceLevel>(campaign.assistance);
   const m = missions.missions.find((x) => x.id === selected)!;
   return (
-    <div className="center-panel">
+    <section className="mission-scroll" tabIndex={0} aria-label="Seleção de missão">
       <Panel title={`Seleção de missão — Diretor(a) ${campaign.playerName}`} bodyClass="" className="">
         <div className="mission-grid" role="radiogroup" aria-label="Missões">
           {missions.missions.map((x) => (
@@ -28,7 +28,7 @@ export function MissionSelect() {
             </div>
           ))}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: 16, marginTop: 14 }}>
+        <div className="mission-details">
           <div>
             <h3>{m.name}</h3>
             <p className="small" style={{ lineHeight: 1.5 }}>{m.description}</p>
@@ -62,6 +62,6 @@ export function MissionSelect() {
           <button className="btn primary" data-testid="confirm-mission" onClick={() => select(selected, assist)}>Abrir hangar de montagem</button>
         </div>
       </Panel>
-    </div>
+    </section>
   );
 }

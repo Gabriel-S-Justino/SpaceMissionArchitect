@@ -10,8 +10,9 @@ import type { CheckGroup } from '../../types/campaign';
 const GROUP_LABEL: Record<CheckGroup, string> = { financeira: 'Financeira', massa: 'Massa', propulsao: 'Propulsão', subsistemas: 'Subsistemas', orbital: 'Orbital' };
 
 export function BriefingScreen() {
-  const ctrl = useScene('briefing', createBriefingScene);
   const campaign = useCampaign((s) => s.campaign)!;
+  const missionId = campaign.missionId!;
+  const ctrl = useScene('briefing-' + missionId, engine => createBriefingScene(engine, missionId));
   const token = useCampaign((s) => s.session.token);
   const runValidation = useCampaign((s) => s.runValidation);
   const goTo = useCampaign((s) => s.goTo);

@@ -18,10 +18,10 @@
  */
 import {
   Color3, Color4, Constants, DynamicTexture, Matrix, type Mesh, MeshBuilder, Quaternion, StandardMaterial,
-  Texture, TransformNode, Vector3, type Engine,
+  Texture, TransformNode, Vector3, type AbstractEngine,
 } from '@babylonjs/core';
 import type { InstalledComponent } from '../../types/campaign';
-import type { LaunchVehicle } from '../../types/catalog';
+import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { SceneController } from '../core/SceneManager';
 import { ProbeModel } from '../entities/probeModel';
 import { buildRocket, type RocketModel } from '../entities/rocketModel';
@@ -33,6 +33,7 @@ import {
   MU, RADIUS, meanMoonOrbit, moonState, segmentPoints, stateAt, type CenterId, type MissionTimeline, type Segment,
 } from '../orbital-mechanics/missionTrajectory';
 import { createBaseScene } from './environment';
+import { createAsteroidBelt } from './asteroidBelt';
 import { createPolyline, type Polyline } from './polyline';
 import { createStarfield } from './starfield';
 import { createPlanet, createSaturnRings, type PlanetKind } from './planets';
@@ -93,7 +94,7 @@ export interface OrbitSceneController extends SceneController {
   setTime(t: number): void;
   setFocus(f: OrbitFocus): void;
   setScale(s: ScaleMode): void;
-  setProbe(installed: InstalledComponent[], deployed: boolean): void;
+  setProbe(installed: InstalledComponent[], deployed: boolean, family: MissionId): void;
   deployArrays(): void;
   info(): OrbitInfo;
 }
@@ -185,9 +186,10 @@ const SEGMENT_COLORS: Record<Segment['phase'], Color3> = {
   final: new Color3(0.36, 0.89, 0.54),
 };
 
-export function createOrbitScene(engine: Engine): OrbitSceneController {
+export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
   const base = createBaseScene(engine, { clear: new Color4(0, 0.002, 0.008, 1), target: Vector3.Zero(), radius: 3e7, alpha: -Math.PI / 3, beta: 1.15, shadows: false, maxZ: 1e15, exposure: 0.95, environment: 'space', environmentIntensity: 0.3 });
   const { scene, camera, sun: light, pipeline } = base;
+  const belt = createAsteroidBelt(scene);
   camera.upperBetaLimit = Math.PI - 0.05;
   camera.lowerBetaLimit = 0.05;
   camera.lowerRadiusLimit = 3;
@@ -612,6 +614,9 @@ export function createOrbitScene(engine: Engine): OrbitSceneController {
       origin[0] = target[0]; origin[1] = target[1]; origin[2] = target[2];
     }
     camera.target.setAll(0);
+    belt.update((epochMs - Date.UTC(2000, 0, 1, 12)) / 1000 + t, origin,
+      scaleMode === 'didactic' ? camera.radius * camera.fov / Math.max(1, engine.getRenderHeight()) : 0,
+      focus === 'system');
     const camPos = camera.position;
     // Corpos: posição, ampliação didática e distância mínima ao corpo (plano near do grupo distante)
     let nearest = Infinity;
@@ -676,7 +681,7 @@ export function createOrbitScene(engine: Engine): OrbitSceneController {
 
   const controller: OrbitSceneController = {
     scene,
-    setQuality: base.setQuality,
+    setQuality(level) { base.setQuality(level); belt.setQuality(level); },
     setMission(m) {
       mission = m;
       const prevEpoch = epochMs;
@@ -695,9 +700,9 @@ export function createOrbitScene(engine: Engine): OrbitSceneController {
     setTime(nt) { t = Math.max(0, nt); },
     setFocus(f) { startFocus(f); },
     setScale(s) { scaleMode = s; },
-    setProbe(installed, deployed) {
+    setProbe(installed, deployed, family) {
       probe?.dispose();
-      probe = new ProbeModel(scene, base.mats, stack);
+      probe = new ProbeModel(scene, base.mats, stack, family);
       probe.rebuild(installed);
       hasArrays = probe.hasSolarArrays;
       probe.setDeployment(deployed ? 1 : 0);

@@ -19,8 +19,9 @@ const CATEGORY_LABEL: Record<ComponentCategory, string> = {
 type SortKey = 'relevancia' | 'massa' | 'custo' | 'energia' | 'nome';
 
 export function HangarScreen() {
-  const ctrl = useScene('probe-hangar', createProbeHangarScene);
   const campaign = useCampaign((s) => s.campaign)!;
+  const missionId = campaign.missionId!;
+  const ctrl = useScene('probe-hangar-' + missionId, engine => createProbeHangarScene(engine, missionId));
   const install = useCampaign((s) => s.installComponent);
   const remove = useCampaign((s) => s.removeComponent);
   const setPropellant = useCampaign((s) => s.setPropellant);
@@ -34,11 +35,13 @@ export function HangarScreen() {
   const [category, setCategory] = useState<ComponentCategory | 'todas'>('todas');
   const [onlyRelevant, setOnlyRelevant] = useState(false);
   const [sort, setSort] = useState<SortKey>('relevancia');
+  const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [arms, setArms] = useState<string[]>([]);
-  const [refView, setRefView] = useState(false);
+  const [viewMode, setView] = useState<'overview' | 'inspect' | 'reference' | 'deployed'>(() => campaign.spacecraft.installed.length ? 'overview' : 'reference');
+  const refView = viewMode === 'reference';
   const reference = NASA_MODELS[REFERENCE_SPACECRAFT[campaign.missionId!]];
-  const view = (v: 'overview' | 'inspect' | 'reference') => { setRefView(v === 'reference'); ctrl?.setView(v); };
+  useEffect(() => { ctrl?.setView(viewMode); }, [ctrl, viewMode]);
 
   const summary = useMemo(() => analyzeSpacecraft(campaign.spacecraft, mission, campaign.plan), [campaign.spacecraft, mission, campaign.plan]);
   const validation = useMemo(() => (campaign.plan
@@ -53,7 +56,7 @@ export function HangarScreen() {
     if (ctrl && navigator.webdriver) (globalThis as Record<string, unknown>).__probeHangar = ctrl;
   }, [ctrl, campaign.missionId]);
   useEffect(() => { ctrl?.highlight(selectedId); }, [ctrl, selectedId]);
-  useEffect(() => { ctrl?.onPick((componentId) => setSelectedId(componentId)); }, [ctrl]);
+  useEffect(() => { ctrl?.onPick((componentId, instanceId) => { setSelectedId(componentId); setSelectedInstance(instanceId); }); }, [ctrl]);
   useEffect(() => {
     if (!ctrl) return;
     const t = setInterval(() => setArms(ctrl.armStatus()), 400);
@@ -108,7 +111,7 @@ export function HangarScreen() {
           {list.map(({ c, rel }) => {
             const n = campaign.spacecraft.installed.filter((i) => i.componentId === c.id).length;
             return (
-              <li key={c.id} className={`catalog-item ${selectedId === c.id ? 'selected' : ''} ${n ? 'installed' : ''}`} onClick={() => setSelectedId(c.id)} data-testid={`comp-${c.id}`}>
+              <li key={c.id} className={`catalog-item ${selectedId === c.id ? 'selected' : ''} ${n ? 'installed' : ''}`} onClick={() => { setSelectedId(c.id); setSelectedInstance(null); }} data-testid={`comp-${c.id}`}>
                 <div className="thumb">{CATEGORY_LABEL[c.category].slice(0, 4).toUpperCase()}</div>
                 <div>
                   <div className="name">{c.name}{n > 1 ? ` ×${n}` : ''}</div>
@@ -127,16 +130,20 @@ export function HangarScreen() {
         <div className="panel-title">
           <h2>{selected ? 'Componente' : 'Sonda'}</h2>
           <div className="row">
-            <button className="btn small" onClick={() => view('overview')}>Visão geral</button>
-            <button className="btn small" onClick={() => view('inspect')}>Inspecionar</button>
-            <button className={`btn small ${refView ? 'amber' : ''}`} onClick={() => view('reference')} data-testid="view-reference" title="Nave real da NASA equivalente a esta missão, exposta no hangar">Nave real</button>
+            <button className="btn small" onClick={() => setView('overview')}>Visão geral</button>
+            <button className="btn small" onClick={() => setView('inspect')}>Inspecionar</button>
+            {campaign.spacecraft.installed.some(part => part.componentId.startsWith('solar-')) && (
+              <button className="btn small" aria-pressed={viewMode === 'deployed'} data-testid="view-deployed"
+                onClick={() => setView(viewMode === 'deployed' ? 'overview' : 'deployed')}>Asas solares</button>
+            )}
+            <button className={`btn small ${refView ? 'amber' : ''}`} onClick={() => setView('reference')} data-testid="view-reference" title="Nave real da NASA equivalente a esta missão, exposta no hangar">{reference.title}</button>
           </div>
         </div>
         <div className="panel-body" style={{ flex: 1 }}>
           {refView && (
             <div className="small" style={{ marginBottom: 10, lineHeight: 1.5 }} data-testid="reference-info">
               <h3>Referência real: {reference.title}</h3>
-              <p className="muted">{reference.note} Modelo 3D do <a href={reference.source} target="_blank" rel="noreferrer">NASA 3D Resources</a>, exposto em escala de exposição (não é a sua sonda).</p>
+              <p className="muted">{reference.note} Modelo 3D do <a href={reference.source} target="_blank" rel="noreferrer">NASA 3D Resources</a>, em escala de exposição, com a geometria da nave real. Use Visão geral para acompanhar a sua montagem.</p>
             </div>
           )}
           {selected ? (
@@ -162,8 +169,8 @@ export function HangarScreen() {
               <p className="small muted">Linha de origem: {selected.documentRow}</p>
               <SourceRef id="doc-componentes" />
               <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn primary" disabled={!installCheck?.ok} title={installCheck?.reason} onClick={() => install(selected.id)} data-testid="install-btn">Instalar</button>
-                {installedOfSelected.length > 0 && <button className="btn danger" onClick={() => remove(installedOfSelected[installedOfSelected.length - 1]!.instanceId)} data-testid="remove-btn">Remover</button>}
+                <button className="btn primary" disabled={!installCheck?.ok} title={installCheck?.reason} onClick={() => { if (install(selected.id).ok) setView('overview'); }} data-testid="install-btn">Instalar</button>
+                {installedOfSelected.length > 0 && <button className="btn danger" onClick={() => remove((installedOfSelected.find(i => i.instanceId === selectedInstance) ?? installedOfSelected.at(-1)!).instanceId)} data-testid="remove-btn">Remover</button>}
                 <button className="btn small" onClick={() => setSelectedId(null)}>Fechar</button>
               </div>
               {installCheck && !installCheck.ok && <p className="small" style={{ color: 'var(--amber)' }}>{installCheck.reason}</p>}
@@ -181,7 +188,7 @@ export function HangarScreen() {
               </ul>
               <h3>Instalados ({campaign.spacecraft.installed.length})</h3>
               <ul className="small" style={{ paddingLeft: 18 }} data-testid="installed-list">
-                {campaign.spacecraft.installed.map((i) => <li key={i.instanceId}><a href="#" onClick={(e) => { e.preventDefault(); setSelectedId(i.componentId); }}>{getComponent(i.componentId).name}</a></li>)}
+                {campaign.spacecraft.installed.map((i) => <li key={i.instanceId}><a href="#" onClick={(e) => { e.preventDefault(); setSelectedId(i.componentId); setSelectedInstance(i.instanceId); }}>{getComponent(i.componentId).name}</a></li>)}
               </ul>
               <h3>Propelente da sonda</h3>
               <div className="row">
@@ -196,7 +203,7 @@ export function HangarScreen() {
               <p className="small muted">{missions.testCampaigns[campaign.spacecraft.testCampaign].description}</p>
               {assist.suggestComponents && (
                 <div style={{ marginTop: 10 }}>
-                  <button className="btn amber" onClick={applySuggestion} data-testid="apply-suggestion">Carregar arquitetura de referência</button>
+                  <button className="btn amber" onClick={() => { applySuggestion(); setView('overview'); }} data-testid="apply-suggestion">Carregar arquitetura de referência</button>
                   <p className="small muted">Configuração de referência baseada em componentes-sondas.md (lançador sugerido: {refVehicle}). Substitui a montagem atual.</p>
                 </div>
               )}

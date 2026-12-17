@@ -7,7 +7,7 @@
  * Os painéis solares ficam recolhidos durante a integração (como numa sala limpa real: a abertura é um teste
  * à parte, com dispositivos de compensação da gravidade); a abertura aparece no briefing e em órbita.
  */
-import { Color3, Color4, type Engine, HighlightLayer, type Mesh, MeshBuilder, PointerEventTypes, type TransformNode, Vector3 } from '@babylonjs/core';
+import { Color3, Color4, type AbstractEngine, HighlightLayer, type Mesh, MeshBuilder, PointerEventTypes, type TransformNode, Vector3 } from '@babylonjs/core';
 import { CrewKit, createWorker, type Worker } from '../entities/humans';
 import type { MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
@@ -22,7 +22,7 @@ import { HALL, buildHallEquipment, buildIntegrationHall } from './integrationHal
 export interface ProbeHangarController extends SceneController {
   sync(installed: InstalledComponent[]): void;
   highlight(componentId: string | null): void;
-  setView(view: 'overview' | 'inspect' | 'reference'): void;
+  setView(view: 'overview' | 'inspect' | 'reference' | 'deployed'): void;
   /** Expõe no hangar a nave real da NASA equivalente à missão (modelo do NASA 3D Resources). */
   showReference(missionId: MissionId): void;
   /** Modelo de referência exposto e carregado (para testes). */
@@ -31,6 +31,7 @@ export interface ProbeHangarController extends SceneController {
   armStatus(): string[];
   /** Quantidade de componentes visíveis no modelo 3D (para testes de consistência). */
   visibleCount(): number;
+  wingProgress(): number;
 }
 
 const STAND_H = 1.4;
@@ -38,7 +39,7 @@ const STAND_H = 1.4;
 const REF_POS = new Vector3(-14, 0, -6);
 const REF_H = 1.1;
 
-export function createProbeHangarScene(engine: Engine): ProbeHangarController {
+export function createProbeHangarScene(engine: AbstractEngine, mission: MissionId): ProbeHangarController {
   const base = createBaseScene(engine, { clear: new Color4(0.06, 0.07, 0.08, 1), target: new Vector3(0, 2.6, 0), radius: 15, alpha: -Math.PI / 2.6, beta: 1.2, exposure: 1.0, environment: 'hangar', environmentIntensity: 0.7 });
   const { scene, mats, camera, shadows, sun } = base;
   // Iluminação de high bay: luminárias no teto (luz principal quase vertical, com sombras curtas) e luz
@@ -51,8 +52,9 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
   const leftArmPos = new Vector3(-5.2, 0, 1.2), rightArmPos = new Vector3(5.2, 0, -1.2);
   const hall = buildIntegrationHall(scene, mats, [leftArmPos, rightArmPos], 5.3);
   const equipment = buildHallEquipment(scene, mats, hall.members);
+  hall.members.finish();
   camera.lowerRadiusLimit = 4;
-  camera.upperRadiusLimit = 18;
+  camera.upperRadiusLimit = 31;
   // Abaixo do horizonte a câmera atravessaria o piso
   camera.upperBetaLimit = Math.PI / 2 - 0.02;
   // A câmera fica dentro do prédio: alvo (inclusive com pan) limitado à área útil e raio encurtado quando a
@@ -102,27 +104,28 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
   const probeTop = new Vector3(0, 3.6, 0);
   const workers: Worker[] = [
     // Plataforma elevatória: inspeciona a face −Z da sonda a menos de 1 m dela
-    createWorker(scene, crew, { position: new Vector3(-1.2, 2.44, -2.6), yaw: 0.15, activity: 'inspect', lookAt: new Vector3(-0.7, 3.3, -1.5), height: 1.78, prop: 'flashlight', seed: 11 }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(-1.2, 2.44, -2.6), yaw: 0.15, activity: 'inspect', lookAt: new Vector3(-0.7, 3.3, -1.5), height: 1.78, prop: 'flashlight', seed: 11, tasks: [{ activity: 'inspect', seconds: 7 }, { activity: 'stand', seconds: 3 }] }),
     // Responsável pela integração acompanha com a prancheta, fora da zona dos robôs
-    createWorker(scene, crew, { position: new Vector3(2.6, 0, 6.6), yaw: -2.75, activity: 'clipboard', lookAt: probeTop, height: 1.66, prop: 'clipboard', seed: 23 }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(2.6, 0, 6.6), yaw: -2.75, activity: 'clipboard', lookAt: probeTop, height: 1.66, prop: 'clipboard', seed: 23, tasks: [{ activity: 'clipboard', seconds: 7, priority: 'assembly' }, { activity: 'inspect', seconds: 4 }, { activity: 'stand', seconds: 2 }] }),
     // EGSE: um opera a bancada, outro acompanha os racks
-    createWorker(scene, crew, { position: new Vector3(12.6, 0, -4.55), yaw: Math.PI, activity: 'console', height: 1.72, seed: 31 }),
-    createWorker(scene, crew, { position: new Vector3(13.7, 0, -4.35), yaw: Math.PI + 0.35, activity: 'stand', lookAt: new Vector3(13.4, 1.1, -5.45), height: 1.84, seed: 37 }),
-    createWorker(scene, crew, { position: new Vector3(15.1, 0, -8.0), yaw: Math.PI / 2, activity: 'inspect', lookAt: new Vector3(15.8, 1.2, -8.0), height: 1.7, seed: 41 }),
+    createWorker(scene, crew, { fittedSuit: 'factory-worker', outfit: 'coverall', position: new Vector3(12.6, 0, -4.55), yaw: Math.PI, activity: 'console', height: 1.72, seed: 31, tasks: [{ activity: 'console', seconds: 8, priority: 'assembly' }, { activity: 'stand', seconds: 3 }] }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(13.7, 0, -4.35), yaw: Math.PI + 0.35, activity: 'stand', lookAt: new Vector3(13.4, 1.1, -5.45), height: 1.84, seed: 37, tasks: [{ activity: 'inspect', seconds: 6 }, { activity: 'point', seconds: 3 }, { activity: 'stand', seconds: 4 }] }),
+    createWorker(scene, crew, { fittedSuit: 'mechanic', outfit: 'coverall', position: new Vector3(15.1, 0, -8.0), yaw: Math.PI / 2, activity: 'inspect', lookAt: new Vector3(15.8, 1.2, -8.0), height: 1.7, seed: 41, tasks: [{ activity: 'inspect', seconds: 7 }, { activity: 'reach-up', seconds: 5 }, { activity: 'stand', seconds: 3 }] }),
     // Inspeção de painel solar sob a luminária
-    createWorker(scene, crew, { position: new Vector3(12.2, 0, 5.25), yaw: 0, activity: 'inspect', lookAt: new Vector3(12.4, 1.0, 6.4), height: 1.63, prop: 'flashlight', seed: 43 }),
-    createWorker(scene, crew, { position: new Vector3(9.5, 0, 4.75), yaw: 0.1, activity: 'crouch', height: 1.76, seed: 47 }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(12.2, 0, 5.25), yaw: 0, activity: 'inspect', lookAt: new Vector3(12.4, 1.0, 6.4), height: 1.63, prop: 'flashlight', seed: 43, tasks: [{ activity: 'inspect', seconds: 9 }, { activity: 'stand', seconds: 4 }] }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(9.5, 0, 4.75), yaw: 0.1, activity: 'crouch', height: 1.76, seed: 47, tasks: [{ activity: 'crouch', seconds: 6 }, { activity: 'inspect', seconds: 3 }, { activity: 'stand', seconds: 3 }] }),
     // Exposição da nave de referência: um engenheiro explica, outro observa
-    createWorker(scene, crew, { position: new Vector3(-11.4, 0, -3.1), yaw: -2.4, activity: 'point', lookAt: new Vector3(-14, 3, -6), height: 1.8, seed: 53 }),
-    createWorker(scene, crew, { position: new Vector3(-10.5, 0, -2.2), yaw: -2.5, activity: 'stand', lookAt: new Vector3(-14, 2.5, -6), height: 1.68, prop: 'tablet', seed: 59 }),
+    createWorker(scene, crew, { fittedSuit: 'factory-worker', outfit: 'coverall', position: new Vector3(-11.4, 0, -3.1), yaw: -2.4, activity: 'point', lookAt: new Vector3(-14, 3, -6), height: 1.8, seed: 53, tasks: [{ activity: 'point', seconds: 5 }, { activity: 'stand', seconds: 7 }] }),
+    createWorker(scene, crew, { fittedSuit: 'mechanic', outfit: 'coverall', position: new Vector3(-10.5, 0, -2.2), yaw: -2.5, activity: 'stand', lookAt: new Vector3(-14, 2.5, -6), height: 1.68, seed: 59, tasks: [{ activity: 'inspect', seconds: 7 }, { activity: 'stand', seconds: 4 }] }),
     // Bancada de preparação
-    createWorker(scene, crew, { position: new Vector3(-9.6, 0, 5.55), yaw: 0, activity: 'console', height: 1.74, seed: 61 }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(-9.6, 0, 5.55), yaw: 0, activity: 'console', height: 1.74, seed: 61, tasks: [{ activity: 'console', seconds: 7 }, { activity: 'inspect', seconds: 5 }, { activity: 'stand', seconds: 3 }] }),
     // Circulação pelo corredor junto ao portão
-    createWorker(scene, crew, { position: new Vector3(-15, 0, 11), activity: 'walk', path: [new Vector3(-15, 0, 11.2), new Vector3(15, 0, 11.2), new Vector3(15, 0, 12), new Vector3(-15, 0, 12)], height: 1.77, seed: 67 }),
+    createWorker(scene, crew, { fittedSuit: true, position: new Vector3(-12, 0, 10.5), activity: 'walk', prop: 'tablet',
+      path: [-12, -4, 4, 12].map(x => new Vector3(x, 0, 10.5)), height: 1.77, seed: 67 }),
   ];
-  for (const m of [...crew.meshes, ...equipment, ...hall.members.all().filter((x) => /rackGrey|orangePaint|robotOrange|darkSteel|grating|paintedWhite|aluminum/.test(x.name))]) shadows?.addShadowCaster(m);
+  for (const m of [...crew.meshes, ...equipment, ...hall.shadowCasters.filter(mesh => !mesh.name.startsWith('members-')), ...hall.members.all().filter((x) => /rackGrey|orangePaint|robotOrange|darkSteel|grating|paintedWhite|aluminum/.test(x.name))]) shadows?.addShadowCaster(m);
 
-  const probe = new ProbeModel(scene, mats);
+  const probe = new ProbeModel(scene, mats, undefined, mission);
   probe.root.position.y = STAND_H;
   const leftArm = new RobotArm(scene, mats, 'armL', leftArmPos, Math.PI / 2);
   const rightArm = new RobotArm(scene, mats, 'armR', rightArmPos, -Math.PI / 2);
@@ -144,7 +147,7 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
   let highlighted: Mesh[] = [];
   let pickCb: ((componentId: string, instanceId: string) => void) | null = null;
   let current: InstalledComponent[] = [];
-  let view: 'overview' | 'inspect' | 'reference' = 'overview';
+  let view: 'overview' | 'inspect' | 'reference' | 'deployed' = 'overview';
 
   // Expositor: pedestal com anel de luz; o modelo da NASA é carregado sob demanda
   const refStand = MeshBuilder.CreateCylinder('refStand', { diameter: 3.4, height: REF_H, tessellation: 48 }, scene);
@@ -159,6 +162,9 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
   let refCenter = REF_POS.add(new Vector3(0, REF_H + 3, 0));
   const pendingRemovals = new Set<string>();
   const inTransit = new Set<string>();
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const wingTravelSeconds = 5.2;
+  let wingCamera: { target: Vector3; radius: number } | null = null;
 
   scene.onPointerObservable.add((info) => {
     if (info.type !== PointerEventTypes.POINTERTAP) return;
@@ -173,6 +179,20 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
     const h = probe.height + STAND_H;
     camera.setTarget(new Vector3(0, h * 0.55, 0));
     if (view === 'overview') camera.radius = Math.max(11, h * 4.2);
+    if (view === 'deployed') {
+      // Mede a silhueta final entre quadros. A câmera só recebe a meta e a pose visível continua interpolada.
+      const visibleFraction = probe.deploymentFraction;
+      probe.setDeployment(1);
+      const { min, max } = probe.root.getHierarchyBoundingVectors(true, mesh => mesh.isEnabled() && mesh.isVisible);
+      probe.setDeployment(visibleFraction);
+      if (probe.partNodes.length === 0) return;
+      wingCamera = { target: min.add(max).scale(0.5), radius: Math.min(31, Math.max(12, max.subtract(min).length() * 1.8)) };
+      if (reduceMotion.matches) {
+        camera.setTarget(wingCamera.target);
+        camera.radius = wingCamera.radius;
+        wingCamera = null;
+      }
+    }
   };
 
   const toWorld = (local: Vector3) => local.add(probe.root.position);
@@ -246,11 +266,35 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
   return {
     scene,
     update(dt) {
-      leftArm.update(dt);
-      rightArm.update(dt);
-      for (const w of workers) w.update(dt);
+      if (!reduceMotion.matches) hall.updateHoist(dt);
+      const robotBusy = leftArm.busy || rightArm.busy || inTransit.size > 0;
+      const target = view === 'deployed' && !robotBusy ? 1 : 0;
+      const fraction = probe.deploymentFraction;
+      if (fraction !== target) {
+        const frameSeconds = Math.max(dt, Math.min(0.22, engine.getDeltaTime() / 1000));
+        const travel = reduceMotion.matches ? 1 : frameSeconds / wingTravelSeconds;
+        probe.setDeployment(target > fraction ? Math.min(target, fraction + travel) : Math.max(target, fraction - travel));
+      }
+      // Os braços só se movimentam depois que as asas liberam sua área de trabalho.
+      if (probe.deploymentFraction === 0) {
+        leftArm.update(dt);
+        rightArm.update(dt);
+      }
+      if (wingCamera) {
+        const blend = 1 - Math.exp(-2.8 * dt);
+        camera.target.addInPlace(wingCamera.target.subtract(camera.target).scaleInPlace(blend));
+        camera.radius += (wingCamera.radius - camera.radius) * blend;
+        if (Vector3.DistanceSquared(camera.target, wingCamera.target) < 0.0064 &&
+          Math.abs(camera.radius - wingCamera.radius) < 0.15) wingCamera = null;
+      }
+      for (const w of workers) {
+        if (w.root.isEnabled()) w.update(dt, w.root.position.y > 2 && inTransit.size > 0, inTransit.size > 0);
+      }
     },
-    setQuality: base.setQuality,
+    setQuality(level) {
+      base.setQuality(level);
+
+    },
     sync(installed) {
       const prevIds = new Set(current.map((i) => i.instanceId));
       const nextIds = new Set(installed.map((i) => i.instanceId));
@@ -268,8 +312,8 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
         for (const inst of added) animateInstall(inst);
         probe.relayout(installed, inTransit);
         probe.updateSkin(installed);
-        probe.setDeployment(0);
       }
+      probe.setDeployment(probe.deploymentFraction);
       for (const p of probe.partNodes) p.node.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
       frame();
     },
@@ -287,8 +331,14 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
       }
     },
     setView(v) {
+      const wasDeployed = view === 'deployed';
       view = v;
-      if (v === 'overview') { camera.alpha = -Math.PI / 2.6; camera.beta = 1.2; frame(); }
+      wingCamera = null;
+      if (v === 'overview' && wasDeployed && !reduceMotion.matches) {
+        const h = probe.height + STAND_H;
+        wingCamera = { target: new Vector3(0, h * 0.55, 0), radius: Math.max(11, h * 4.2) };
+      } else if (v === 'overview') { camera.alpha = -Math.PI / 2.6; camera.beta = 1.2; frame(); }
+      else if (v === 'deployed') frame();
       else if (v === 'reference') { camera.setTarget(refCenter.clone()); camera.alpha = -Math.PI / 1.7; camera.beta = 1.3; camera.radius = 12; }
       else { camera.radius = 6; camera.beta = 1.25; }
     },
@@ -316,9 +366,11 @@ export function createProbeHangarScene(engine: Engine): ProbeHangarController {
     referenceInfo() { return { id: refId, loaded: refNode !== null }; },
     onPick(cb) { pickCb = cb; },
     armStatus() { return [`Braço A: ${leftArm.status}`, `Braço B: ${rightArm.status}`]; },
+    wingProgress() { return probe.deploymentFraction; },
     visibleCount() { return probe.partNodes.filter((p) => !pendingRemovals.has(p.instanceId)).length; },
     dispose() {
       refToken++;
+      workers.forEach(w => w.dispose());
       highlight.dispose();
       probe.dispose();
       scene.dispose();

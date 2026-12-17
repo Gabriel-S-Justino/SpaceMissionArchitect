@@ -1,0 +1,12 @@
+{
+  "report": [
+    {
+      "name": "00-tela-inicial",
+      "fps": 3.436859168966573
+    }
+  ],
+  "errors": [
+    "console: BJS - [14:00:46]: A fatal error occurred during WebGPU creation/initialization.",
+    "console: BJS - [14:00:46]: A fatal error occurred during WebGPU creation/initialization."
+  ]
+}

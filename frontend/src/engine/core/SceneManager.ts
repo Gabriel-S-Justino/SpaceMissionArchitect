@@ -2,7 +2,7 @@
  * Gerencia o único Engine Babylon.js da aplicação: troca de cenas com descarte de recursos,
  * perda/recuperação de contexto WebGL e redução de qualidade quando a taxa de quadros cai.
  */
-import { Engine, type Scene } from '@babylonjs/core';
+import { Engine, WebGPUEngine, type AbstractEngine, type Scene } from '@babylonjs/core';
 
 export interface SceneController {
   scene: Scene;
@@ -13,10 +13,10 @@ export interface SceneController {
   dispose(): void;
 }
 
-export type SceneFactory<T extends SceneController> = (engine: Engine) => T | Promise<T>;
+export type SceneFactory<T extends SceneController> = (engine: AbstractEngine) => T | Promise<T>;
 
 export interface EngineStatus {
-  webgl2: boolean;
+  backend: 'pending' | 'webgpu' | 'webgl2' | 'unavailable';
   contextLost: boolean;
   fps: number;
   quality: number;
@@ -26,57 +26,89 @@ export interface EngineStatus {
 
 type Listener = (s: EngineStatus) => void;
 
-export function detectWebGL2(): boolean {
-  try {
-    const c = document.createElement('canvas');
-    return Boolean(c.getContext('webgl2'));
-  } catch {
-    return false;
-  }
-}
-
 class SceneManagerImpl {
-  private engine: Engine | null = null;
+  private engine: AbstractEngine | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private current: SceneController | null = null;
   private currentKey = '';
   private listeners = new Set<Listener>();
   private lowFpsTime = 0;
   private loadToken = 0;
+  private attachToken = 0;
   /** Cena pedida antes de o canvas existir (o efeito da tela roda antes do efeito do App que cria o Engine). */
   private pending: { key: string; factory: SceneFactory<SceneController>; resolve: (c: SceneController | null) => void } | null = null;
-  status: EngineStatus = { webgl2: true, contextLost: false, fps: 60, quality: 2, loading: false, degraded: false };
+  status: EngineStatus = { backend: 'pending', contextLost: false, fps: 60, quality: 2, loading: false, degraded: false };
 
-  attach(canvas: HTMLCanvasElement): boolean {
-    if (this.engine && this.canvas === canvas) return true;
-    this.detach();
-    if (!detectWebGL2()) {
-      this.setStatus({ webgl2: false });
-      return false;
-    }
+  async attach(canvas: HTMLCanvasElement, gpuCanvas: HTMLCanvasElement): Promise<void> {
+    if (this.canvas === canvas) return;
+    if (this.canvas) this.detach();
     this.canvas = canvas;
-    this.engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, disableWebGL2Support: false, powerPreference: 'high-performance', useHighPrecisionMatrix: true }, true);
-    this.engine.onContextLostObservable.add(() => this.setStatus({ contextLost: true }));
-    this.engine.onContextRestoredObservable.add(() => this.setStatus({ contextLost: false }));
+    const token = ++this.attachToken;
+    this.setStatus({ backend: 'pending', contextLost: false });
+    let engine: AbstractEngine | undefined;
+    let backend: EngineStatus['backend'] = 'webgl2';
+    await Promise.resolve();
+    if (token !== this.attachToken) return;
+    if (navigator.gpu && !new URLSearchParams(location.search).has('webgl2')) {
+      let candidate: WebGPUEngine | undefined;
+      let timer = 0;
+      try {
+        candidate = new WebGPUEngine(gpuCanvas, { useHighPrecisionMatrix: true, antialias: true, stencil: true });
+        await Promise.race([
+          candidate.initAsync(),
+          new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('WebGPU timeout')), 4000); }),
+        ]);
+        engine = candidate;
+        backend = 'webgpu';
+      } catch {
+        try { candidate?.dispose(); } catch { /* A inicialização pode ter parado antes de criar o dispositivo. */ }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    if (token !== this.attachToken) {
+      engine?.dispose();
+      return;
+    }
+    if (!engine) {
+      try {
+        const gl = new Engine(canvas, true, { stencil: true, useHighPrecisionMatrix: true }, true);
+        if (gl.webGLVersion < 2) {
+          gl.dispose();
+          throw new Error('WebGL 2 indisponível');
+        }
+        engine = gl;
+      } catch {
+        this.setStatus({ backend: 'unavailable' });
+        this.pending?.resolve(null);
+        this.pending = null;
+        return;
+      }
+    }
+    this.lowFpsTime = 0;
+    this.engine = engine;
+    gpuCanvas.style.visibility = backend === 'webgpu' ? 'visible' : 'hidden';
+    canvas.style.visibility = backend === 'webgl2' ? 'visible' : 'hidden';
+    engine.onContextLostObservable.add(() => this.setStatus({ contextLost: true }));
+    engine.onContextRestoredObservable.add(() => this.setStatus({ contextLost: false }));
     const onResize = () => this.engine?.resize();
     window.addEventListener('resize', onResize);
     this.engine.onDisposeObservable.add(() => window.removeEventListener('resize', onResize));
     let last = performance.now();
     this.engine.runRenderLoop(() => {
       const now = performance.now();
-      const dt = Math.min(0.1, (now - last) / 1000);
+      const elapsed = (now - last) / 1000;
       last = now;
       const ctrl = this.current;
       if (!ctrl || this.status.contextLost) return;
-      ctrl.update?.(dt);
+      ctrl.update?.(Math.min(0.1, elapsed));
       ctrl.scene.render();
-      this.monitorPerformance(dt);
+      this.monitorPerformance(Math.min(1, elapsed));
     });
-    this.setStatus({ webgl2: true });
+    this.setStatus({ backend, quality: 2, degraded: false, fps: 60 });
     const queued = this.pending;
     this.pending = null;
     if (queued) void this.show(queued.key, queued.factory).then(queued.resolve, () => queued.resolve(null));
-    return true;
   }
 
   private monitorPerformance(dt: number): void {
@@ -97,6 +129,7 @@ class SceneManagerImpl {
 
   /** Mostra uma cena; a cena anterior é descartada (sem múltiplos engines ativos). */
   async show<T extends SceneController>(key: string, factory: SceneFactory<T>): Promise<T | null> {
+    if (this.status.backend === 'unavailable') return null;
     if (!this.engine) {
       // Sem Engine ainda: guarda o pedido (o mais recente vale) e cria a cena assim que o canvas for ligado
       this.pending?.resolve(null);
@@ -128,6 +161,10 @@ class SceneManagerImpl {
         }, 20000); }),
       ]);
       window.clearTimeout(readyTimer);
+      if (token !== this.loadToken) {
+        ctrl.dispose();
+        return null;
+      }
       this.current = ctrl;
       return ctrl;
     } finally {
@@ -146,6 +183,10 @@ class SceneManagerImpl {
   }
 
   detach(): void {
+    this.attachToken++;
+    this.pending?.resolve(null);
+    this.pending = null;
+    this.setStatus({ backend: 'pending', loading: false, contextLost: false });
     this.clear();
     this.engine?.dispose();
     this.engine = null;

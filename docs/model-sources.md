@@ -51,3 +51,36 @@ Ajustes visuais no carregamento: os materiais com nomes de folha metálica ou ma
 | Terra (satélite) | O arquivo existe (2,1 MB), mas aponta para texturas externas `.tga` que não estão no `.glb`. Substituído pelo Landsat 8. |
 | Galileo, Saturn V, Clementine, Pioneer 10, Dawn, Space Shuttle (A), ISS (A), Apollo Lunar Module | Encontrados e verificados, mas sem lugar coerente nas três missões atuais. Podem entrar como peças de exposição em versões futuras. |
 | Juno (A) | 9 MB; usada a variante Juno (B), mais leve. |
+
+## Equipe e instalações de integração
+
+- **Técnico de sala limpa** — modelo Cleanroom Worker, Mint, CC0 1.0 Universal. A malha e suas três texturas foram copiadas para uso local. O script `frontend/scripts/rig-cleanroom.mjs` acrescenta ossos e pesos de deformação ao GLB estático. Cada NPC recebe uma instância articulada, estatura, proporção e tarefas próprias, partindo da mesma malha-base de EPI. [Modelo e licença](https://mint.gg/free-3d-models/cleanroom-worker).
+- **Hangar e instrumentos** — modelagem procedural original, com as instalações do JPL como referência visual para o pórtico, elementos de vedação e racks. A geometria dos instrumentos individuais representa sua função e acabamento, com medidas do catálogo do jogo. [JPL High Bay 1](https://www.jpl.nasa.gov/images/pia23519-high-bay-1-in-jpls-spacecraft-assembly-facility/) · [Instrumentos da Europa Clipper](https://science.nasa.gov/resource/europa-clipper-scale-model-3d-print-version-2025d/) · [Sistemas de orientação da NASA](https://www.nasa.gov/smallsat-institute/sst-soa/guidance-navigation-and-control/).
+- **Lia** — retrato original gerado pela ferramenta de imagens embutida, salvo em `frontend/public/images/advisor-lia.png`. Prompt: engenheira brasileira fictícia de operações aeroespaciais, retrato 3D realista da cintura para cima com headset, uniforme técnico grafite e verde-petróleo, expressão atenta e fundo transparente.
+- **Sondas reais** — Landsat 8, LRO e Juno são mostradas pelos GLBs da NASA, com escala uniforme no expositor. A montagem livre usa os componentes escolhidos na campanha e pode ter outra silhueta.
+
+## Lançadores
+
+| Veículo | Configuração visual |
+|---|---|
+| Falcon 9 e Falcon Heavy | 70 m, núcleo de 3,66 m, coifa de 5,2 × 13,2 m, aletas de grade e pernas recolhidas. Propulsores laterais do Heavy com conjuntos próprios. |
+| New Glenn | 7×2, aproximadamente 98 m, coifa de 7 m, aletas de controle, seis tampas de pernas e strakes. |
+| Soyuz | Soyuz ST, 46,2 m, coifa de 4,11 × 11,433 m e quatro propulsores cônicos. |
+| Starship | Variante visual de 121 m coerente com o catálogo, anéis do casco, flaps e proteção térmica na face de barlavento. |
+| SLS | Configuração didática de carga, 98 m, núcleo de 8,4 m e dois propulsores sólidos segmentados. O modelo usa referências de família e não reproduz a configuração tripulada Artemis I com Orion. |
+
+Modelagem visual procedural com referências públicas. A distribuição interna das seções, marcas e acabamento são aproximações. As dimensões visuais não recalibram o desempenho de voo. [Guia SpaceX Falcon](https://www.spacex.com/assets/media/falcon-users-guide-2025-05-09.pdf) · [SpaceX Starship](https://new.spacex.com/vehicles/starship) · [Blue Origin New Glenn](https://www.blueorigin.com/new-glenn) · [Manual Arianespace Soyuz ST](https://sky-brokers.com/wp-content/uploads/2025/04/Soyuz-Users-Manual-2018.pdf) · [NASA SLS](https://www.nasa.gov/reference/space-launch-system/).
+
+### Prompt do retrato de Lia
+
+```text
+Game interface character sprite, isolated waist-up portrait cutout of Lia, fictional Brazilian aerospace flight systems engineer, adult woman early 40s with medium brown skin, dark curly hair tied back, tasteful thin headset with short microphone, charcoal and subdued teal engineering flight-controller work jacket, hands loosely folded across waist. Friendly attentive expression, facing front slightly toward left. Photorealistic 3D game character art, clean studio illumination, authentic contemporary mission operations, fine fabric and lifelike facial details. Full head, headset, both shoulders and waist visible with comfortable transparent margin on all sides. The lower edge can end at waist. Transparent background. No text, logos, frames, scenery, or glow. Portrait composition for already-dark technical UI.
+```
+
+Ferramenta usada: ImageGen embutido.
+
+## Chassis montáveis por missão
+
+A missão de clima usa um chassi chanfrado com plataforma óptica e uma só asa, inspirado no Landsat 8. A missão lunar usa um barramento arredondado em dois níveis, com um módulo superior e duas asas, inspirado no LRO. A missão de Júpiter usa faces hexagonais, acabamento dourado e três asas radiais, inspirado na Juno. A topologia visual segue a missão desde o hangar até o voo. Comprimentos e distribuição visual são aproximações: os atributos científicos dos itens instalados continuam vindo do catálogo. [Landsat 8 / USGS](https://www.usgs.gov/landsat-missions/landsat-8) · [LRO / NASA](https://science.nasa.gov/mission/lro/spacecraft-and-instruments/) · [Juno / JPL](https://www.jpl.nasa.gov/news/press_kits/juno/spacecraft/).
+
+Além do técnico com EPI, o jogo usa duas malhas de NPC com rosto visível nas áreas de apoio. Os GLBs originais do Mint são estáticos, e o script de rig do repositório acrescenta a articulação e os pesos para cada pose-base. Os personagens são fictícios. [Factory Worker Character, CC0](https://mint.gg/free-3d-models/factory-worker-character) · [Female Mechanic, CC0](https://mint.gg/free-3d-models/female-mechanic).

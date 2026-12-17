@@ -1,0 +1,69 @@
+{
+  "report": [
+    {
+      "name": "00-tela-inicial",
+      "fps": 3
+    },
+    {
+      "name": "01-hangar-geral",
+      "fps": 0.8283677290022844
+    },
+    {
+      "name": "02-hangar-amplo",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "03-hangar-lateral",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "04-sonda-perto",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "05-sonda-detalhe",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "06-braco-robotico",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "07-hangar-lancadores",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "08-trajetoria",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "09-sistema-solar",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "10-destino",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "11-trajetoria-zoom",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "12-plataforma-geral",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "13-plataforma-rastreio",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "14-plataforma-cinematica",
+      "fps": 0.6890437450905692
+    },
+    {
+      "name": "15-plataforma-externa",
+      "fps": 0.6890437450905692
+    }
+  ],
+  "errors": []
+}

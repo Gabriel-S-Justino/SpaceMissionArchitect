@@ -15,10 +15,13 @@
  * Vestimenta (referência: sala limpa do High Bay 1 do JPL, classe 10.000): macacão branco "bunny suit",
  * capuz, máscara, luvas de nitrila e propés; fora da sala limpa, macacão, capacete e botas de segurança.
  */
-import { Color3, type InstancedMesh, type Mesh, MeshBuilder, PBRMaterial, type Scene, TransformNode, Vector3 } from '@babylonjs/core';
+import { type AssetContainer, Color3, type InstancedMesh, Mesh, MeshBuilder, PBRMaterial, type Scene, SceneLoader, TransformNode, Vector3, VertexBuffer } from '@babylonjs/core';
 
+import { createCrewBehavior, type Activity, type CrewTask } from './crewBehavior';
+import { createRng } from '../core/rng';
+
+export type { Activity } from './crewBehavior';
 export type Outfit = 'cleanroom' | 'coverall';
-export type Activity = 'stand' | 'inspect' | 'clipboard' | 'console' | 'crouch' | 'reach-up' | 'walk' | 'point';
 
 /** Proporções de Drillis & Contini (fração da estatura). */
 export const BODY = {
@@ -32,25 +35,27 @@ export interface WorkerOptions {
   height?: number;
   outfit?: Outfit;
   activity?: Activity;
+  tasks?: readonly CrewTask[];
   position: Vector3;
   /** Direção para onde o personagem olha (rad, em torno de Y; 0 = +Z). */
   yaw?: number;
   /** Ponto de interesse (cabeça e tronco se orientam para ele). */
   lookAt?: Vector3;
-  /** Caminho em laço (atividade "walk"). */
+  /** Estações sucessivas de um corredor livre; cada par adjacente é transitável. */
   path?: Vector3[];
   skin?: number;
   /** Cor do capacete (fora da sala limpa). */
   helmet?: 'white' | 'yellow' | 'blue';
   prop?: 'clipboard' | 'tablet' | 'flashlight' | 'wrench' | null;
   seed?: number;
+  fittedSuit?: boolean | 'factory-worker' | 'mechanic';
 }
 
 export interface Worker {
   root: TransformNode;
   height: number;
   activity: Activity;
-  update(dt: number): void;
+  update(dt: number, exclusionActive?: boolean, assemblyActive?: boolean): void;
   dispose(): void;
 }
 
@@ -58,6 +63,7 @@ const SKIN = [new Color3(0.86, 0.68, 0.56), new Color3(0.62, 0.44, 0.32), new Co
 
 /** Malhas-modelo e materiais compartilhados por todos os personagens da cena. */
 export class CrewKit {
+  private fittedSuits = new Map<string, Promise<AssetContainer | null>>();
   private templates = new Map<string, Mesh>();
   private materials = new Map<string, PBRMaterial>();
   constructor(private scene: Scene) {}
@@ -95,6 +101,26 @@ export class CrewKit {
     return inst;
   }
 
+  loadFittedSuit(file: string) {
+    const existing = this.fittedSuits.get(file);
+    if (existing) return existing;
+    const loading = (async () => {
+      try {
+        await import('@babylonjs/loaders/glTF');
+        if (this.scene.isDisposed) return null;
+        const container = await SceneLoader.LoadAssetContainerAsync(import.meta.env.BASE_URL + 'models/crew/', file + '.glb', this.scene);
+        if (this.scene.isDisposed) { container.dispose(); return null; }
+        this.scene.onDisposeObservable.addOnce(() => container.dispose());
+        return container;
+      } catch (error) {
+        if (!this.scene.isDisposed) console.warn('Modelo da equipe indisponível', error);
+        return null;
+      }
+    })();
+    this.fittedSuits.set(file, loading);
+    return loading;
+  }
+
   /** Malhas-modelo (para registrar sombras: as instâncias projetam sombra junto com o modelo). */
   get meshes(): Mesh[] { return [...this.templates.values()]; }
 }
@@ -105,14 +131,17 @@ const smooth = (k: number) => k * k * (3 - 2 * k);
 export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Worker {
   const H = o.height ?? 1.75;
   const outfit = o.outfit ?? 'cleanroom';
-  let seed = o.seed ?? Math.round(o.position.x * 131 + o.position.z * 71);
-  const rnd = () => ((seed = (seed * 16807 + 11) % 2147483647) / 2147483647);
+  const seed = o.seed ?? Math.round(o.position.x * 131 + o.position.z * 71);
+  const rnd = createRng(seed);
   const id = `crew${Math.abs(seed) % 100000}`;
   const skinColor = SKIN[(o.skin ?? Math.floor(rnd() * SKIN.length)) % SKIN.length]!;
   const skinKey = `skin${SKIN.indexOf(skinColor)}`;
   kit.material(skinKey, skinColor, 0.6);
   // Tecidos e EPIs: albedo de tecido (rugosidade alta, sem metal)
   const suitKey = outfit === 'cleanroom' ? 'suitWhite' : 'suitNavy';
+  kit.material('suitSeam', new Color3(0.63, 0.67, 0.7), 0.95);
+  kit.material('zipper', new Color3(0.75, 0.78, 0.81), 0.82);
+  kit.material('lensPpe', new Color3(0.2, 0.29, 0.34), 0.27);
   kit.material('suitWhite', new Color3(0.86, 0.88, 0.9), 0.9);
   kit.material('suitNavy', new Color3(0.08, 0.12, 0.22), 0.9);
   kit.material('nitrile', new Color3(0.36, 0.33, 0.62), 0.55);
@@ -173,6 +202,11 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
   torso.parent = spine;
   torso.scaling.set(0.19 * H, 0.165 * H, 0.12 * H);
   torso.position.y = 0.13 * H;
+  if (outfit === 'cleanroom') {
+    box(spine, new Vector3(0.006 * H, 0.19 * H, 0.005 * H), new Vector3(0, 0.142 * H, 0.060 * H), 'zipper', 'zipper');
+    box(spine, new Vector3(0.014 * H, 0.018 * H, 0.006 * H), new Vector3(0, 0.202 * H, 0.062 * H), 'suitSeam', 'zip-pull');
+    box(spine, new Vector3(0.045 * H, 0.029 * H, 0.007 * H), new Vector3(-0.049 * H, 0.179 * H, 0.054 * H), 'propScreen', 'badge');
+  }
   if (outfit === 'coverall') {
     // Colete de alta visibilidade com faixas refletivas
     box(spine, new Vector3(0.2 * H, 0.15 * H, 0.125 * H), new Vector3(0, 0.15 * H, 0), 'hivis', 'vest');
@@ -191,14 +225,20 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
     const hood = ball(head, new Vector3(0.1 * H, 0.135 * H, 0.118 * H), headC.add(new Vector3(0, 0.004 * H, -0.004 * H)), 'suitWhite', 'hood', 'hood');
     hood.rotation.y = Math.PI / 2 + (1 - 0.72) * Math.PI;
     ball(head, new Vector3(0.07 * H, 0.04 * H, 0.04 * H), new Vector3(0, 0.012 * H, 0.04 * H), 'mask', 'mask');
-    box(head, new Vector3(0.07 * H, 0.014 * H, 0.012 * H), new Vector3(0, 0.055 * H, 0.05 * H), 'propDark', 'glasses');
+    for (const side of [-1, 1]) {
+      ball(head, new Vector3(0.034 * H, 0.019 * H, 0.013 * H), new Vector3(side * 0.018 * H, 0.055 * H, 0.049 * H), 'lensPpe', 'goggle-' + side);
+    }
+    box(head, new Vector3(0.009 * H, 0.007 * H, 0.009 * H), new Vector3(0, 0.056 * H, 0.051 * H), 'propDark', 'goggle-bridge');
   } else {
     ball(head, new Vector3(0.086 * H, 0.06 * H, 0.104 * H), headC.add(new Vector3(0, 0.03 * H, -0.004 * H)), 'hair', 'hair');
     const helmetKey = `helmet-${o.helmet ?? 'white'}`;
     const shell = ball(head, new Vector3(0.112 * H, 0.075 * H, 0.13 * H), headC.add(new Vector3(0, 0.045 * H, 0)), helmetKey, 'helmet');
     shell.scaling.y = 0.075 * H;
     box(head, new Vector3(0.11 * H, 0.006 * H, 0.05 * H), headC.add(new Vector3(0, 0.03 * H, 0.06 * H)), helmetKey, 'brim');
-    box(head, new Vector3(0.07 * H, 0.014 * H, 0.012 * H), new Vector3(0, 0.055 * H, 0.05 * H), 'propDark', 'glasses');
+    for (const side of [-1, 1]) {
+      ball(head, new Vector3(0.034 * H, 0.019 * H, 0.013 * H), new Vector3(side * 0.018 * H, 0.055 * H, 0.049 * H), 'lensPpe', 'goggle-' + side);
+    }
+    box(head, new Vector3(0.009 * H, 0.007 * H, 0.009 * H), new Vector3(0, 0.056 * H, 0.051 * H), 'propDark', 'goggle-bridge');
   }
 
   // Braços (direito = +X)
@@ -225,9 +265,78 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
     limb(kn, BODY.shank * H, 0.042 * H, suitKey, `shank${s}`, 0.033 * H);
     const an = joint(`ankle${s}`, kn, new Vector3(0, -BODY.shank * H, 0));
     // Pé: do tornozelo ao chão (0,039 H) e da ponta ao calcanhar (0,152 H)
-    const foot = box(an, new Vector3(0.058 * H, BODY.ankle * H * 1.05, BODY.foot * H * 1.04), new Vector3(0, -BODY.ankle * H * 0.5, BODY.foot * H * 0.3), outfit === 'cleanroom' ? 'bootie' : 'boot', `foot${s}`);
+    const foot = ball(an, new Vector3(0.058 * H, BODY.ankle * H * 1.05, BODY.foot * H * 1.04), new Vector3(0, -BODY.ankle * H * 0.5, BODY.foot * H * 0.3), outfit === 'cleanroom' ? 'bootie' : 'boot', `foot${s}`);
     foot.scaling.y = BODY.ankle * H * 1.05;
   }
+
+  const proceduralBody = root.getChildMeshes();
+  let moveSuit: (() => void) | undefined;
+  let suitDisposer: (() => void) | undefined;
+  const fittedModel = o.fittedSuit === true ? 'cleanroom-worker' : o.fittedSuit;
+  if (fittedModel) void kit.loadFittedSuit(fittedModel).then(container => {
+    if (!container || root.isDisposed()) return;
+    const instance = container.instantiateModelsToScene(name => id + '-' + name, false, { doNotInstantiate: true });
+    const suit = new TransformNode(id + '-fitted-suit', scene);
+    suit.parent = root;
+    const modelHeight = fittedModel === 'factory-worker' ? 1.89255 : fittedModel === 'mechanic' ? 1.90358 : 1.90482;
+    const scale = H / modelHeight;
+    suit.metadata = { model: fittedModel, seed };
+    suit.scaling.set(scale * (0.94 + (Math.abs(seed) % 11) * 0.009), scale, scale);
+    instance.rootNodes.forEach(node => { node.parent = suit; });
+    const driven = instance.skeletons[0]?.bones.flatMap(bone => {
+      const node = bone.getTransformNode();
+      const name = bone.name.replace(id + '-', '');
+      const source = joints[name];
+      if (!node || !source) return [];
+      node.rotationQuaternion = null;
+      return [{ name, node, source, y: node.position.y }];
+    });
+    if (!driven?.length) { instance.dispose(); suit.dispose(); return; }
+    for (const mesh of suit.getChildMeshes()) {
+      mesh.isPickable = false;
+      mesh.receiveShadows = true;
+      if (mesh.material instanceof PBRMaterial) {
+        mesh.material.metallic = 0;
+        mesh.material.roughness = 0.82;
+      }
+      if (fittedModel !== 'cleanroom-worker' || !(mesh instanceof Mesh)) continue;
+      const points = mesh.getVerticesData(VertexBuffer.PositionKind);
+      if (!points?.length) continue;
+      // Tint only fabric. The source map still supplies the eyes, visor, mask, gloves and folds.
+      const colors = new Float32Array(points.length / 3 * 4);
+      const uniform = [[0.27, 0.45, 0.59], [0.38, 0.49, 0.57], [0.30, 0.51, 0.46]][Math.abs(seed) % 3]!;
+      for (let i = 0; i < points.length; i += 3) {
+        const x = Math.abs(points[i]!);
+        const y = points[i + 1]! / modelHeight;
+        const fabric = Math.min(1, Math.max(0, (y - 0.075) / 0.035), Math.max(0, (0.84 - y) / 0.065));
+        const glove = x > 0.276 && y > 0.43 && y < 0.57;
+        const k = glove ? 0 : fabric;
+        colors.set([1 - k * (1 - uniform[0]!), 1 - k * (1 - uniform[1]!), 1 - k * (1 - uniform[2]!), 1], i / 3 * 4);
+      }
+      mesh.makeGeometryUnique();
+      mesh.setVerticesData(VertexBuffer.ColorKind, colors);
+      mesh.useVertexColors = true;
+    }
+    for (const mesh of proceduralBody) mesh.setEnabled(false);
+    const wrist = driven.find(joint => joint.name === 'wristR')?.node;
+    if (wrist) for (const prop of joints.wristR!.node.getChildMeshes(true)) {
+      if (proceduralBody.includes(prop)) continue;
+      prop.parent = wrist;
+      prop.position.scaleInPlace(1 / scale);
+      prop.scaling.scaleInPlace(1 / scale);
+    }
+    suitDisposer = () => instance.dispose();
+    moveSuit = () => {
+      for (const { name, node, source, y } of driven) {
+        const r = source.node.rotation;
+        // A mecânica é esculpida com uma mão no quadril; limita a amplitude sobre essa pose de repouso.
+        const weight = fittedModel === 'mechanic' && /^(shoulder|elbow|wrist)/.test(name) ? 0.34 : 1;
+        node.rotation.set(r.x * weight, -r.y * weight, -r.z * weight);
+        if (name === 'pelvis') node.position.y = y + (pelvis.position.y - source.rest.y) / scale;
+      }
+    };
+    moveSuit();
+  });
 
   // Objetos na mão direita
   const prop = o.prop === undefined ? null : o.prop;
@@ -249,13 +358,17 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
 
   // ── Poses: ângulos por articulação (rad). Convenções: rotation.x negativo leva o membro para a frente.
   type Pose = Partial<Record<string, [number, number, number]>>;
-  const apply = (p: Pose) => {
+  const apply = (p: Pose, blend: number) => {
     for (const [name, j] of Object.entries(joints)) {
       const a = p[name];
-      j.node.rotation.set(a?.[0] ?? 0, a?.[1] ?? 0, a?.[2] ?? 0);
+      const r = j.node.rotation;
+      r.x += ((a?.[0] ?? 0) - r.x) * blend;
+      r.y += ((a?.[1] ?? 0) - r.y) * blend;
+      r.z += ((a?.[2] ?? 0) - r.z) * blend;
     }
   };
-  const activity = o.activity ?? 'stand';
+  const brain = createCrewBehavior(o.activity ?? 'stand', seed, o.path?.length, o.tasks);
+  let activity: Activity = o.activity ?? 'stand';
   const phase = rnd() * 10;
   const tempo = 0.8 + rnd() * 0.4;
   // Postura de pé relaxada: braços levemente afastados e cotovelos um pouco dobrados
@@ -278,14 +391,13 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
 
   let t = 0;
   let pathS = 0;
-  const pathLen = (() => {
-    if (!o.path || o.path.length < 2) return 0;
-    let L = 0;
-    for (let i = 0; i < o.path.length; i++) L += Vector3.Distance(o.path[i]!, o.path[(i + 1) % o.path.length]!);
-    return L;
-  })();
-
-  const update = (dt: number) => {
+  let initialized = false;
+  const update = (dt: number, exclusionActive = false, assemblyActive = false) => {
+    if (!Number.isFinite(dt) || dt < 0) return;
+    activity = brain.update(dt, exclusionActive, assemblyActive);
+    const blend = initialized ? 1 - Math.exp(-10 * dt) : 1;
+    initialized = true;
+    let pelvisGoal = BODY.hip * H;
     t += dt * tempo;
     const breathe = Math.sin(t * 1.6 + phase) * 0.012;
     // Olhar com pequenas mudanças lentas (sem movimento aleatório brusco)
@@ -362,25 +474,22 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
         break;
       }
       case 'walk': {
-        if (pathLen > 0 && o.path) {
-          const speed = 1.15 * (H / 1.75);
-          pathS = (pathS + speed * dt) % pathLen;
-          // Posição e direção ao longo do laço
-          let s = pathS;
-          for (let i = 0; i < o.path.length; i++) {
-            const a = o.path[i]!, b = o.path[(i + 1) % o.path.length]!;
-            const L = Vector3.Distance(a, b);
-            if (s <= L) {
-              const k = s / L;
-              root.position.set(a.x + (b.x - a.x) * k, a.y, a.z + (b.z - a.z) * k);
-              const target = Math.atan2(b.x - a.x, b.z - a.z);
-              let d = target - root.rotation.y;
-              d = Math.atan2(Math.sin(d), Math.cos(d));
-              root.rotation.y += d * Math.min(1, dt * 4);
-              break;
-            }
-            s -= L;
+        const destination = o.path?.[brain.nextStation];
+        if (destination) {
+          const dx = destination.x - root.position.x, dz = destination.z - root.position.z;
+          const distance = Math.hypot(dx, dz);
+          if (distance < 1e-5) {
+            brain.arrive();
+            break;
           }
+          const heading = Math.atan2(dx, dz) - root.rotation.y;
+          const turn = Math.atan2(Math.sin(heading), Math.cos(heading));
+          root.rotation.y += turn * (1 - Math.exp(-5 * dt));
+          const step = Math.min(distance, 1.15 * (H / 1.75) * dt * Math.max(0, Math.cos(turn)));
+          root.position.x += dx * step / distance;
+          root.position.z += dz * step / distance;
+          pathS += step;
+          if (distance - step < 1e-5) brain.arrive();
           // Ciclo de marcha: um passo por ~0,55 m (cadência ~105 passos/min)
           const g = (pathS / (0.55 * (H / 1.75))) * Math.PI;
           const sw = Math.sin(g);
@@ -392,19 +501,21 @@ export function createWorker(scene: Scene, kit: CrewKit, o: WorkerOptions): Work
           p.spine = [0.05, 0.08 * sw, 0];
           p.neck = [0.05, glance * 0.3, 0];
           // Sobe e desce o quadril com a passada (pernas estendidas no meio do apoio)
-          pelvis.position.y = BODY.hip * H * (1 - 0.012 * (1 - Math.abs(Math.cos(g))));
+          pelvisGoal = BODY.hip * H * (1 - 0.012 * (1 - Math.abs(Math.cos(g))));
         }
         break;
       }
     }
-    apply(p);
-    if (activity === 'crouch') pelvis.position.y = BODY.hip * H * 0.58;
+    apply(p, blend);
+    if (activity === 'crouch') pelvisGoal *= 0.58;
+    pelvis.position.y += (pelvisGoal - pelvis.position.y) * blend;
+    moveSuit?.();
   };
   update(0);
   return {
-    root, height: H, activity,
+    root, height: H, get activity() { return activity; },
     update,
-    dispose() { root.dispose(false, false); },
+    dispose() { suitDisposer?.(); root.dispose(false, false); },
   };
 }
 

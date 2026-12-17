@@ -20,12 +20,12 @@ interface VisualSpec {
 
 /** Comprimentos aproximados (m) a partir de dados públicos; valores visuais, não de engenharia. */
 const SPECS: Record<string, VisualSpec> = {
-  'falcon-9': { segments: [{ len: 41.2, dia: 3.7, mat: 'rocketWhite', group: 0 }, { len: 4.5, dia: 3.7, mat: 'rocketBlack', group: 1 }, { len: 11, dia: 3.7, mat: 'rocketWhite', group: 1 }], fairing: { len: 13.1, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox'] },
-  'falcon-heavy': { segments: [{ len: 41.2, dia: 3.7, mat: 'rocketWhite', group: 1 }, { len: 4.5, dia: 3.7, mat: 'rocketBlack', group: 2 }, { len: 11, dia: 3.7, mat: 'rocketWhite', group: 2 }], boosters: { count: 2, len: 41.2, dia: 3.7, mat: 'rocketWhite', group: 0, nose: 'rocketWhite', offset: 4.1 }, fairing: { len: 13.1, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox', 'kerolox'] },
-  starship: { segments: [{ len: 71, dia: 9, mat: 'rocketGrey', group: 0 }, { len: 50, dia: 9, mat: 'rocketGrey', group: 1 }], engines: 33, extras: ['gridfins', 'flaps'], plume: ['methalox', 'methalox'] },
-  soyuz: { segments: [{ len: 27.1, dia: 2.95, mat: 'paintedWhite', group: 1 }, { len: 6.7, dia: 2.66, mat: 'rocketGrey', group: 2 }], boosters: { count: 4, len: 19.6, dia: 2.68, mat: 'paintedWhite', group: 0, nose: 'orangePaint', offset: 2.6 }, fairing: { len: 11.4, dia: 4.1, mat: 'paintedWhite' }, engines: 4, extras: ['soyuz-flare'], plume: ['kerolox', 'kerolox', 'kerolox'] },
-  'new-glenn': { segments: [{ len: 57.5, dia: 7, mat: 'rocketWhite', group: 0 }, { len: 23, dia: 7, mat: 'rocketWhite', group: 1 }], fairing: { len: 21.9, dia: 7, mat: 'rocketWhite' }, engines: 7, extras: ['legs'], plume: ['methalox', 'hydrolox'] },
-  sls: { segments: [{ len: 65, dia: 8.4, mat: 'orangePaint', group: 1 }, { len: 4, dia: 8.4, mat: 'paintedWhite', group: 2, topDia: 5 }, { len: 13.7, dia: 5, mat: 'paintedWhite', group: 2 }], boosters: { count: 2, len: 54, dia: 3.7, mat: 'paintedWhite', group: 0, nose: 'paintedWhite', offset: 6.3 }, fairing: { len: 12, dia: 8.4, mat: 'paintedWhite' }, engines: 4, plume: ['solid', 'hydrolox', 'hydrolox'] },
+  'falcon-9': { segments: [{ len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 0 }, { len: 4.5, dia: 3.66, mat: 'rocketBlack', group: 1 }, { len: 11.1, dia: 3.66, mat: 'rocketWhite', group: 1 }], fairing: { len: 13.2, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox'] },
+  'falcon-heavy': { segments: [{ len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 1 }, { len: 4.5, dia: 3.66, mat: 'rocketBlack', group: 2 }, { len: 11.1, dia: 3.66, mat: 'rocketWhite', group: 2 }], boosters: { count: 2, len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 0, nose: 'rocketWhite', offset: 4.1 }, fairing: { len: 13.2, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox', 'kerolox'] },
+  starship: { segments: [{ len: 71, dia: 9, mat: 'rocketGrey', group: 0 }, { len: 42, dia: 9, mat: 'rocketGrey', group: 1 }], engines: 33, extras: ['gridfins', 'flaps'], plume: ['methalox', 'methalox'] },
+  soyuz: { segments: [{ len: 27.1, dia: 2.95, mat: 'paintedWhite', group: 1 }, { len: 7.667, dia: 2.66, mat: 'rocketGrey', group: 2 }], boosters: { count: 4, len: 19.6, dia: 2.68, mat: 'paintedWhite', group: 0, nose: 'orangePaint', offset: 2.6 }, fairing: { len: 11.433, dia: 4.11, mat: 'paintedWhite' }, engines: 4, extras: ['soyuz-flare'], plume: ['kerolox', 'kerolox', 'kerolox'] },
+  'new-glenn': { segments: [{ len: 57.5, dia: 7, mat: 'rocketWhite', group: 0 }, { len: 18.6, dia: 7, mat: 'rocketWhite', group: 1 }], fairing: { len: 21.9, dia: 7, mat: 'rocketWhite' }, engines: 7, plume: ['methalox', 'hydrolox'] },
+  sls: { segments: [{ len: 64.6, dia: 8.4, mat: 'orangePaint', group: 1 }, { len: 4, dia: 8.4, mat: 'paintedWhite', group: 2, topDia: 5 }, { len: 13.7, dia: 5, mat: 'paintedWhite', group: 2 }], boosters: { count: 2, len: 48.1, dia: 3.66, mat: 'paintedWhite', group: 0, nose: 'paintedWhite', offset: 6.3 }, fairing: { len: 15.7, dia: 8.4, mat: 'paintedWhite' }, engines: 4, plume: ['solid', 'hydrolox', 'hydrolox'] },
 };
 
 export interface EnginePoint {
@@ -77,8 +77,30 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
     m.material = mats.get(seg.mat);
     m.position.y = y + seg.len / 2;
     m.parent = groups[seg.group]!;
+    const stage = groups[seg.group]!;
+    if (vehicle.id === 'starship') {
+      const seamCount = i === 0 ? 21 : 13;
+      for (let k = 1; k < seamCount; k++) {
+        const ring = MeshBuilder.CreateTorus('steel-panel-seam-' + i + '-' + k, {
+          diameter: seg.dia, thickness: 0.028, tessellation: 32,
+        }, scene);
+        ring.material = mats.get('steel');
+        ring.position.y = y + seg.len * k / seamCount;
+        ring.parent = stage;
+      }
+      if (i === 1) {
+        const tiles = MeshBuilder.CreateCylinder('starship-windward-tiles', {
+          height: seg.len - 0.45, diameter: seg.dia + 0.023, tessellation: 64, arc: 0.5, cap: Mesh.NO_CAP,
+        }, scene);
+        tiles.material = mats.get('sootBlack'); tiles.position.y = y + seg.len / 2; tiles.parent = stage;
+      }
+    }
+    if (vehicle.id === 'sls' && i === 0) {
+      const aft = MeshBuilder.CreateCylinder('sls-white-aft-skirt', { height: 3.7, diameter: seg.dia + 0.08, tessellation: 48 }, scene);
+      aft.material = mats.get('rocketWhite'); aft.position.y = y + 1.85; aft.parent = stage;
+    }
     // Faixas e detalhes de superfície
-    if (seg.len > 10) {
+    if (seg.len > 10 && vehicle.id !== 'starship') {
       for (const f of [0.15, 0.85]) {
         const band = MeshBuilder.CreateCylinder(`band-${i}-${f}`, { height: 0.3, diameter: seg.dia * 1.01, tessellation: 48 }, scene);
         band.material = mats.get('darkSteel');
@@ -94,7 +116,8 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
       const engineNode = new TransformNode(`engines-${seg.group}`, scene);
       engineNode.parent = groups[seg.group]!;
       engineNode.position.y = y - 0.2;
-      const count = seg.group === 0 ? spec.engines : 1;
+      // Boosters têm seu próprio grupo; o núcleo continua sendo o primeiro segmento.
+      const count = i === 0 ? spec.engines : vehicle.id === 'new-glenn' ? 2 : vehicle.id === 'starship' ? 6 : vehicle.id === 'soyuz' ? 4 : 1;
       const bellH = buildEngines(scene, mats, engineNode, count, seg.dia, `g${seg.group}`);
       enginePoints.push({ group: seg.group, node: engineNode, clusterDia: count === 1 ? seg.dia * 0.55 : seg.dia * 0.82, exitY: -bellH, plume: spec.plume?.[seg.group] ?? 'kerolox' });
     }
@@ -123,10 +146,24 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
       nose.material = mats.get(b.nose);
       nose.position = pos.add(new Vector3(0, b.len + b.dia * 0.8, 0));
       nose.parent = unit;
+      if (vehicle.id === 'sls' || vehicle.id === 'soyuz') {
+        const solid = vehicle.id === 'sls';
+        const count = solid ? 5 : 2;
+        for (let index = 0; index < count; index++) {
+          const fraction = (index + 0.5) / count;
+          const diameter = solid ? b.dia : b.dia * (1.15 + (0.45 - 1.15) * fraction);
+          const ring = MeshBuilder.CreateTorus('booster-joint-' + k + '-' + index, {
+            diameter, thickness: solid ? 0.07 : 0.05, tessellation: 32,
+          }, scene);
+          ring.material = mats.get(solid ? 'rocketGrey' : 'orangePaint');
+          ring.position = pos.add(new Vector3(0, fraction * b.len, 0));
+          ring.parent = unit;
+        }
+      }
       const eng = new TransformNode(`booster-eng-${k}`, scene);
       eng.parent = unit;
       eng.position = pos.add(new Vector3(0, -0.2, 0));
-      const count = spec.engines === 9 ? 9 : 1;
+      const count = vehicle.id === 'soyuz' ? 4 : spec.engines === 9 ? 9 : 1;
       const bellH = buildEngines(scene, mats, eng, count, b.dia, `b${k}`);
       enginePoints.push({ group: b.group, node: eng, clusterDia: count === 1 ? b.dia * 0.55 : b.dia * 0.82, exitY: -bellH, plume: spec.plume?.[b.group] ?? 'kerolox' });
     }
@@ -149,45 +186,98 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
       const hinge = new TransformNode(`fairing-half-${side}`, scene);
       hinge.parent = fairing;
       hinge.position = new Vector3(side ? -f.dia / 2 : f.dia / 2, y, 0);
-      const base = MeshBuilder.CreateCylinder(`fairing-base-${side}`, { height: cylLen, diameter: f.dia, tessellation: 48, arc: 0.5, enclose: true }, scene);
-      const ogive = MeshBuilder.CreateCylinder(`fairing-ogive-${side}`, { height: f.len - cylLen, diameterBottom: f.dia, diameterTop: 0.6, tessellation: 48, arc: 0.5, enclose: true }, scene);
-      for (const [m, cy] of [[base, cylLen / 2], [ogive, cylLen + (f.len - cylLen) / 2]] as const) {
-        m.material = mats.get(f.mat);
-        m.parent = hinge;
-        m.rotation.y = side ? Math.PI / 2 : -Math.PI / 2;
-        m.position = new Vector3(side ? f.dia / 2 : -f.dia / 2, cy, 0);
+      const r = f.dia / 2;
+      const contour = [new Vector3(r, 0, 0)];
+      for (let k = 0; k <= 16; k++) {
+        const t = k / 16;
+        contour.push(new Vector3(0.3 + (r - 0.3) * Math.sqrt(1 - t * t), cylLen + t * (f.len - cylLen), 0));
       }
+      const inner = contour.slice().reverse().map(point => new Vector3(point.x - 0.08, point.y, 0));
+      const shell = MeshBuilder.CreateLathe('fairing-shell-' + side, {
+        shape: [...contour, ...inner, contour[0]!],
+        tessellation: 64, arc: 0.5, closed: false, sideOrientation: Mesh.DOUBLESIDE,
+      }, scene);
+      shell.material = mats.get(f.mat);
+      shell.parent = hinge;
+      shell.rotation.y = side ? Math.PI / 2 : -Math.PI / 2;
+      shell.position.x = side ? r : -r;
       fairingHalves.push(hinge);
     }
     y += f.len;
   } else {
-    const nose = MeshBuilder.CreateCylinder('nose', { height: 8, diameterBottom: spec.segments.at(-1)!.dia, diameterTop: 1, tessellation: 48 }, scene);
+    const r = spec.segments.at(-1)!.dia / 2;
+    const nose = MeshBuilder.CreateLathe('nose', {
+      shape: Array.from({ length: 17 }, (_, index) => {
+        const t = index / 16;
+        return new Vector3(0.02 + (r - 0.02) * Math.sqrt(1 - t * t), 8 * t, 0);
+      }), tessellation: 64,
+    }, scene);
     nose.material = mats.get(spec.segments.at(-1)!.mat);
-    nose.position.y = y + 4;
+    nose.position.y = y;
     nose.parent = groups[groups.length - 1]!;
     y += 8;
   }
 
-  if (spec.extras?.includes('gridfins')) {
-    const top = spec.segments[0]!;
-    for (let k = 0; k < 4; k++) {
-      const fin = MeshBuilder.CreateBox(`gridfin-${k}`, { width: top.dia * 0.35, height: top.dia * 0.3, depth: 0.12 }, scene);
-      fin.material = mats.get('darkSteel');
-      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
-      fin.position = new Vector3(Math.cos(a) * (top.dia / 2 + 0.2), top.len - 1.5, Math.sin(a) * (top.dia / 2 + 0.2));
-      fin.rotation.y = -a + Math.PI / 2;
-      fin.parent = groups[top.group]!;
+  const core = spec.segments[0]!;
+  const recoveryHardware = (parent: TransformNode, center: Vector3, dia: number, length: number, grid: boolean, legs: number) => {
+    const box = (name: string, w: number, h: number, d: number, local: Vector3, yaw = 0) => {
+      const mesh = MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene);
+      mesh.material = mats.get('rocketBlack');
+      mesh.parent = parent;
+      mesh.position = center.add(local);
+      mesh.rotation.y = yaw;
+      return mesh;
+    };
+    if (grid) for (let k = 0; k < 4; k++) {
+      const angle = (k + 0.5) * Math.PI / 2;
+      const frame = new TransformNode('grid-fin-' + k, scene);
+      frame.parent = parent;
+      frame.position = center.add(new Vector3(Math.cos(angle) * (dia / 2 + 0.14), length - dia * 0.35, Math.sin(angle) * (dia / 2 + 0.14)));
+      frame.rotation.y = -angle;
+      const width = dia * 0.32;
+      const depth = dia * 0.22;
+      const bars: Mesh[] = [];
+      for (let j = 0; j <= 5; j++) {
+        const bar = MeshBuilder.CreateBox('lattice-' + j, { width: width * 0.034, height: depth, depth: width * 0.09 }, scene);
+        bar.position.x = width * (j / 5 - 0.5);
+        bars.push(bar);
+        const brace = MeshBuilder.CreateBox('brace-' + j, { width, height: depth * 0.034, depth: width * 0.09 }, scene);
+        brace.position.y = depth * (j / 5 - 0.5);
+        bars.push(brace);
+      }
+      const lattice = Mesh.MergeMeshes(bars, true);
+      if (lattice) { lattice.parent = frame; lattice.material = mats.get('darkSteel'); }
+    }
+    for (let k = 0; k < legs; k++) {
+      const angle = (k + 0.5) * 2 * Math.PI / legs;
+      const cover = box('landing-cover-' + k, dia * 0.15, dia * (legs === 6 ? 0.95 : 2.26), dia * 0.075,
+        new Vector3(Math.cos(angle) * (dia / 2 + 0.06), dia * (legs === 6 ? 0.53 : 1.20), Math.sin(angle) * (dia / 2 + 0.06)), -angle + Math.PI / 2);
+      if (legs === 4) cover.rotation.z = 0.035;
+    }
+  };
+
+  if (spec.extras?.includes('gridfins')) recoveryHardware(groups[core.group]!, Vector3.Zero(), core.dia, core.len, true, spec.extras.includes('legs') ? 4 : 0);
+  if (vehicle.id === 'falcon-heavy' && spec.boosters) {
+    const boosters = spec.boosters;
+    for (const unit of units[boosters.group]!) {
+      recoveryHardware(unit, unitOffsets.get(unit)!.scale(boosters.offset), boosters.dia, boosters.len, true, 4);
     }
   }
-  if (spec.extras?.includes('legs')) {
-    const bottom = spec.segments[0]!;
+  if (vehicle.id === 'new-glenn') {
+    recoveryHardware(groups[core.group]!, Vector3.Zero(), core.dia, core.len, false, 6);
+    for (const side of [-1, 1]) {
+      const strake = MeshBuilder.CreateCylinder('new-glenn-strake-' + side, {
+        height: 5.4, diameterTop: 0.32, diameterBottom: 2.7, tessellation: 3,
+      }, scene);
+      strake.scaling.z = 0.36; strake.position.set(side * 3.75, 3.2, 0);
+      strake.material = mats.get('rocketBlack'); strake.parent = groups[0]!;
+    }
     for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
-      const leg = MeshBuilder.CreateBox(`leg-${k}`, { width: 0.5, depth: 0.25, height: bottom.dia * 2.4 }, scene);
-      leg.material = mats.get('rocketBlack');
-      leg.position = new Vector3(Math.cos(a) * (bottom.dia / 2 + 0.1), bottom.dia * 1.2 + 0.5, Math.sin(a) * (bottom.dia / 2 + 0.1));
-      leg.rotation.y = -a;
-      leg.parent = groups[bottom.group]!;
+      const angle = k * Math.PI / 2 + Math.PI / 4;
+      const fin = MeshBuilder.CreateBox('new-glenn-control-fin-' + k, { width: 1.25, height: 1.8, depth: 0.25 }, scene);
+      fin.position.set(Math.cos(angle) * 3.88, core.len - 4.3, Math.sin(angle) * 3.88);
+      fin.rotation.y = -angle; fin.rotation.z = 0.38;
+      fin.material = mats.get('darkSteel'); fin.parent = groups[0]!;
     }
   }
   if (spec.extras?.includes('flaps')) {
@@ -276,9 +366,14 @@ export function fitPayload(rocket: RocketModel, payload: TransformNode, margin =
 /** Cria as tubeiras e devolve a altura da maior (saída das tubeiras abaixo do nó). */
 function buildEngines(scene: Scene, mats: MaterialLibrary, parent: TransformNode, count: number, dia: number, key: string): number {
   const bell = (x: number, z: number, size: number, i: number) => {
-    const m: Mesh = MeshBuilder.CreateCylinder(`bell-${key}-${i}`, { height: size * 1.2, diameterTop: size * 0.45, diameterBottom: size, tessellation: 20 }, scene);
+    // Perfil aberto da campânula com bordo de saída e interior visível.
+    const profile = [[0.22, 0], [0.21, -0.13], [0.31, -0.50], [0.45, -0.96], [0.50, -1.20], [0.485, -1.20]];
+    const m = MeshBuilder.CreateLathe(`bell-${key}-${i}`, {
+      shape: profile.map(([r, h]) => new Vector3(r! * size, h! * size, 0)),
+      tessellation: 24, sideOrientation: Mesh.DOUBLESIDE,
+    }, scene);
     m.material = mats.get('sootBlack');
-    m.position = new Vector3(x, -size * 0.6, z);
+    m.position = new Vector3(x, 0, z);
     m.parent = parent;
   };
   if (count === 1) { bell(0, 0, dia * 0.55, 0); return dia * 0.55 * 1.2; }

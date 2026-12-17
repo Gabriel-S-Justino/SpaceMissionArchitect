@@ -17,12 +17,13 @@
  * enquadramento automático de cada câmera, por isso não é desfeito no quadro seguinte.
  */
 import {
-  Axis, Color3, Color4, Constants, type Engine, Matrix, MeshBuilder, type ShaderMaterial,
+  Axis, Color3, Color4, Constants, type AbstractEngine, Matrix, MeshBuilder, type ShaderMaterial,
   Space, StandardMaterial, TransformNode, UniversalCamera, Vector3,
 } from '@babylonjs/core';
-import type { LaunchVehicle } from '../../types/catalog';
+import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
+import { thrustAtPressure } from '../propulsion/rocket';
 import { atmosphere } from '../atmosphere/us76';
 import { createExhaust, type ExhaustEffect, smokeTexture } from '../effects/exhaust';
 import { createExplosion } from '../effects/explosion';
@@ -90,7 +91,7 @@ const FAR = 3e7;
  */
 interface Falling { node: TransformNode; body: DetachedBody; spin: number; axis: Vector3; fresh: boolean }
 
-export function createLaunchPadScene(engine: Engine, vehicle: LaunchVehicle, installed: InstalledComponent[]): LaunchPadController {
+export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehicle, installed: InstalledComponent[], mission?: MissionId): LaunchPadController {
   const base = createBaseScene(engine, { clear: new Color4(0.45, 0.62, 0.85, 1), target: new Vector3(0, 40, 0), radius: 230, alpha: -Math.PI / 2.6, beta: 1.38, maxZ: FAR, exposure: 1.05, environment: 'outdoor', environmentIntensity: 0.6 });
   const { scene, mats, camera: arc, sun, shadows, pipeline } = base;
   arc.lowerRadiusLimit = null;
@@ -188,7 +189,7 @@ export function createLaunchPadScene(engine: Engine, vehicle: LaunchVehicle, ins
   flightNode.position.set(0, restY, 0);
   rocket.root.parent = flightNode;
   rocket.root.position.y = -pivotH;
-  const probe = new ProbeModel(scene, mats, rocket.payload);
+  const probe = new ProbeModel(scene, mats, rocket.payload, mission);
   probe.rebuild(installed);
   // Painéis solares e antenas dobrados: a sonda viaja dentro da coifa
   probe.setDeployment(0);
@@ -516,9 +517,14 @@ export function createLaunchPadScene(engine: Engine, vehicle: LaunchVehicle, ins
       const atm = atmosphere(alt);
       const pressureRatio = atm.pressurePa / 101325;
       const activeGroups = groupForStage(tel.stageIndex);
-      const throttle = !active || exploded || tel.thrustN <= 0 ? 0
-        : tel.engineState === 'startup' ? 0.35 + 0.65 * Math.min(1, tel.t / 2.5)
-        : tel.engineState === 'throttled' ? 0.72 : tel.engineState === 'shutdown' ? 0 : 1;
+      const ratedThrust = activeGroups.reduce((total, index) => {
+        const stage = vehicle.stages[index];
+        if (!stage) return total;
+        const vacuum = stage.thrustVackN * 1000;
+        const seaLevel = stage.thrustSLkN > 0 ? stage.thrustSLkN * 1000 : vacuum * 0.6;
+        return total + thrustAtPressure(seaLevel, vacuum, atm.pressurePa);
+      }, 0);
+      const throttle = active && !exploded && ratedThrust > 0 ? Math.min(1, tel.thrustN / ratedThrust) : 0;
       const groundK = alt < 150 ? 1 - alt / 150 : 0;
       exhausts.forEach((e, i) => {
         const on = activeGroups.includes(e.group) && throttle > 0;

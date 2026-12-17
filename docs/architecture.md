@@ -56,3 +56,7 @@ Autenticação: cabeçalho `X-Session-Token`. Uma sessão só acessa as própria
 ## Banco de dados
 
 `player_sessions`, `campaigns` (estado JSON + revisão + versões dos catálogos), `flight_events`, `mission_reports` (único por campanha e tentativa, com o resultado da revalidação do servidor).
+
+## Evolução incremental
+
+Veja a [auditoria](implementation-report.md) e o [motor gráfico](graphics-engine.md). O assistente lê os derivados da campanha. O comportamento da equipe e o cinturão pertencem à camada de apresentação.

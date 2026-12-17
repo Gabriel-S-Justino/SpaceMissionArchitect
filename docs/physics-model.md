@@ -96,3 +96,7 @@ Uma peça solta começa **exatamente** no estado do veículo no instante da sepa
 - Atmosfera acima de 86 km sem variação solar.
 - Custos, massas e consumos de componentes são didáticos.
 - O servidor recalcula massa, custo, capacidade, tanque, Δv disponível e requisitos, mas recebe do cliente o Δv **necessário** (que depende do modelo orbital completo, implementado só no frontend).
+
+## Validação analítica
+
+Os cenários de referência, condições comparáveis e resultados desta rodada estão em [Validação científica](scientific-validation.md).

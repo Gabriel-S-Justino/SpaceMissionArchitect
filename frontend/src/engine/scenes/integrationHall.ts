@@ -13,7 +13,7 @@
  * esquerda, corredor de circulação junto ao portão e antecâmara com chuveiro de ar.
  */
 import {
-  Color3, DynamicTexture, type Material, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, type Scene, Vector3,
+  Color3, DynamicTexture, type Material, Matrix, Mesh, MeshBuilder, PBRMaterial, Quaternion, type Scene, TransformNode, Vector3,
 } from '@babylonjs/core';
 import type { MaterialKey, MaterialLibrary } from '../entities/materials';
 
@@ -41,13 +41,19 @@ export class Members {
     if (len < 1e-6) return;
     const q = new Quaternion();
     Quaternion.FromUnitVectorsToRef(Vector3.Up(), dir.scale(1 / len), q);
-    this.get(kind, mat).thinInstanceAdd(Matrix.Compose(new Vector3(w, len, d), q, a.add(b).scale(0.5)));
+    this.get(kind, mat).thinInstanceAdd(Matrix.Compose(new Vector3(w, len, d), q, a.add(b).scale(0.5)), false);
   }
   /** Caixa alinhada aos eixos (centro e tamanho), com giro opcional em Y. */
   block(center: Vector3, size: Vector3, mat: MaterialKey, yaw = 0): void {
-    this.get('box', mat).thinInstanceAdd(Matrix.Compose(size, Quaternion.RotationYawPitchRoll(yaw, 0, 0), center));
+    this.get('box', mat).thinInstanceAdd(Matrix.Compose(size, Quaternion.RotationYawPitchRoll(yaw, 0, 0), center), false);
   }
   all(): Mesh[] { return [...this.meshes.values()]; }
+  finish(): void {
+    for (const mesh of this.meshes.values()) {
+      mesh.thinInstanceBufferUpdated('matrix');
+      mesh.thinInstanceRefreshBoundingInfo();
+    }
+  }
 }
 
 /** Marcações do piso desenhadas numa única textura transparente sobre o piso. */
@@ -108,7 +114,7 @@ function floorMarkings(scene: Scene, robotZones: Vector3[], robotR: number): Mes
   return plane;
 }
 
-export interface Hall { floor: Mesh; members: Members; craneHook: Vector3; shadowCasters: Mesh[] }
+export interface Hall { floor: Mesh; members: Members; updateHoist(dt: number): void; shadowCasters: Mesh[] }
 
 /** Estrutura do high bay: piso, paredes, treliças, pilares, ponte rolante, portão, mezanino e utilidades. */
 export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZones: Vector3[], robotR: number): Hall {
@@ -144,6 +150,14 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
   for (let k = 0; k < 8; k++) mem.block(new Vector3(0, 0.75 + k * 1.5, D / 2 - 0.15), new Vector3(HALL.doorW, 1.45, 0.18), 'doorPanel');
   for (const s of [-1, 1]) mem.block(new Vector3(s * (HALL.doorW / 2 + 0.25), HALL.doorH / 2, D / 2 - 0.2), new Vector3(0.5, HALL.doorH, 0.5), 'darkSteel');
   mem.block(new Vector3(0, HALL.doorH + 0.3, D / 2 - 0.2), new Vector3(HALL.doorW + 1, 0.6, 0.5), 'darkSteel');
+  // Chapas, travas e soleira do portão de vedação.
+  for (const x of [-HALL.doorW / 2 + 0.14, HALL.doorW / 2 - 0.14]) {
+    mem.block(new Vector3(x, HALL.doorH * 0.5, D / 2 - 0.285), new Vector3(0.12, HALL.doorH, 0.07), 'rubber');
+    for (let y = 0.55; y < HALL.doorH; y += 1.5) {
+      mem.block(new Vector3(x, y, D / 2 - 0.34), new Vector3(0.25, 0.15, 0.08), 'galvanized');
+    }
+  }
+  mem.block(new Vector3(0, 0.023, D / 2 - 0.32), new Vector3(HALL.doorW, 0.046, 0.22), 'rubber');
   // Teto
   const roof = MeshBuilder.CreatePlane('roof', { width: W, height: D, sideOrientation: Mesh.DOUBLESIDE }, scene);
   roof.rotation.x = Math.PI / 2; roof.position.y = H + 2.2; roof.material = mats.get('wallPanel'); roof.isPickable = false;
@@ -162,6 +176,12 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
       mem.block(new Vector3(x, H / 2, z), new Vector3(0.5, H, 0.08), 'steel');
       mem.block(new Vector3(x - s * 0.21, H / 2, z), new Vector3(0.06, H, 0.5), 'steel');
       mem.block(new Vector3(x + s * 0.21, H / 2, z), new Vector3(0.06, H, 0.5), 'steel');
+      mem.block(new Vector3(x, 0.12, z), new Vector3(0.74, 0.19, 0.72), 'concrete');
+      mem.block(new Vector3(x, 0.235, z), new Vector3(0.63, 0.045, 0.62), 'galvanized');
+      for (const dx of [-0.255, 0.255]) for (const dz of [-0.245, 0.245]) {
+        const p = new Vector3(x + dx, 0.25, z + dz);
+        mem.bar(p, p.add(new Vector3(0, 0.058, 0)), 0.062, 0.062, 'steel', 'cyl');
+      }
       // Consola da viga de rolamento da ponte
       mem.block(new Vector3(x - s * 0.6, HALL.craneY - 0.6, z), new Vector3(0.9, 0.5, 0.45), 'steel');
     }
@@ -199,13 +219,76 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
   for (const s of [-1, 1]) mem.block(new Vector3(s * (W / 2 - 1.6), HALL.craneY + 0.5, bridgeZ), new Vector3(1, 0.9, 2.6), 'yellowSafety');
   const trolleyX = -4;
   mem.block(new Vector3(trolleyX, HALL.craneY + 1.45, bridgeZ), new Vector3(2.2, 0.8, 2.4), 'darkSteel');
-  const hookY = 8.5;
-  for (const dx of [-0.15, 0.15]) mem.bar(new Vector3(trolleyX + dx, HALL.craneY + 1, bridgeZ), new Vector3(trolleyX + dx, hookY + 0.5, bridgeZ), 0.03, 0.03, 'steel', 'cyl');
-  mem.block(new Vector3(trolleyX, hookY + 0.25, bridgeZ), new Vector3(0.5, 0.6, 0.3), 'yellowSafety');
-  const hook = MeshBuilder.CreateTorus('craneHook', { diameter: 0.4, thickness: 0.09, tessellation: 20 }, scene);
-  hook.position = new Vector3(trolleyX, hookY - 0.25, bridgeZ); hook.rotation.x = Math.PI / 2; hook.material = mats.get('steel');
-  const parasol = MeshBuilder.CreateCylinder('craneParasol', { diameterTop: 0.15, diameterBottom: 1.6, height: 0.35, tessellation: 24 }, scene);
-  parasol.position = new Vector3(trolleyX, hookY + 1.2, bridgeZ); parasol.material = mats.get('paintedWhite');
+  for (const dx of [-0.8, 0.8]) {
+    mem.block(new Vector3(trolleyX + dx, HALL.craneY + 1.05, bridgeZ), new Vector3(0.35, 0.56, 2.65), 'galvanized');
+    for (const side of [-1, 1]) {
+      const axle = new Vector3(trolleyX + dx, HALL.craneY + 1.08, bridgeZ + side * 1.06);
+      mem.bar(axle, axle.add(new Vector3(0, 0, side * 0.32)), 0.42, 0.42, 'darkSteel', 'cyl');
+    }
+  }
+  const hoist = new TransformNode('bridge-crane-hoist', scene);
+  hoist.position.set(trolleyX, 9.2, bridgeZ);
+  const hoistParts: Mesh[] = [];
+  const loadPart = (mesh: Mesh, mat: MaterialKey, pos: Vector3) => {
+    mesh.parent = hoist; mesh.position.copyFrom(pos); mesh.material = mats.get(mat);
+    mesh.isPickable = false; mesh.receiveShadows = true;
+    hoistParts.push(mesh);
+    return mesh;
+  };
+  const loadBox = (name: string, width: number, height: number, depth: number, mat: MaterialKey, pos: Vector3) =>
+    loadPart(MeshBuilder.CreateBox(name, { width, height, depth }, scene), mat, pos);
+  const cables = [-0.18, 0.18].map(dx => {
+    const cable = MeshBuilder.CreateCylinder('bridge-crane-cable-' + dx, { diameter: 0.03, height: 1, tessellation: 8 }, scene);
+    cable.material = mats.get('steel'); cable.isPickable = false; cable.position.set(trolleyX + dx, 0, bridgeZ);
+    return cable;
+  });
+  loadBox('crane-pulley-block', 0.6, 0.56, 0.36, 'yellowSafety', new Vector3(0, 0.12, 0));
+  for (const x of [-0.165, 0.165]) {
+    const pulley = loadPart(MeshBuilder.CreateCylinder('crane-sheave', { diameter: 0.28, height: 0.045, tessellation: 16 }, scene), 'steel', new Vector3(x, 0.14, 0.197));
+    pulley.rotation.x = Math.PI / 2;
+  }
+  loadPart(MeshBuilder.CreateTube('crane-forged-hook', {
+    path: [new Vector3(0, -0.1, 0), new Vector3(0, -0.32, 0), new Vector3(0.03, -0.49, 0),
+      new Vector3(0.18, -0.56, 0), new Vector3(0.34, -0.51, 0), new Vector3(0.38, -0.37, 0),
+      new Vector3(0.32, -0.28, 0)],
+    radius: 0.051, tessellation: 10, cap: Mesh.CAP_ALL,
+  }, scene), 'steel', Vector3.Zero());
+  loadPart(MeshBuilder.CreateCylinder('crane-cleanroom-parasol', { diameterTop: 0.22, diameterBottom: 1.65, height: 0.33, tessellation: 24 }, scene),
+    'paintedWhite', new Vector3(0, 0.95, 0));
+  loadBox('hoist-load-spreader', 2.9, 0.19, 0.21, 'yellowSafety', new Vector3(0, -1.22, 0));
+  const sling = (name: string, start: Vector3, end: Vector3) => loadPart(MeshBuilder.CreateTube(name, {
+    path: [start, end], radius: 0.026, tessellation: 8,
+  }, scene), 'darkSteel', Vector3.Zero());
+  for (const side of [-1, 1]) {
+    sling('spreader-bridle', new Vector3(0.13, -0.49, 0), new Vector3(side * 1.35, -1.12, 0));
+    for (const z of [-0.58, 0.58]) {
+      sling('load-sling', new Vector3(side * 1.35, -1.3, 0), new Vector3(side * 1.09, -2.03, z));
+    }
+  }
+  // Estrutura de voo em berço de manuseio: içada no setor isolado, sem passar sobre a célula.
+  loadBox('lift-fixture-skid', 2.68, 0.14, 1.62, 'blueWall', new Vector3(0, -2.78, 0));
+  const payload = loadPart(MeshBuilder.CreateCylinder('hoisted-structural-interface', {
+    diameterTop: 1.9, diameterBottom: 2.12, height: 0.64, tessellation: 32,
+  }, scene), 'mliSilver', new Vector3(0, -2.4, 0));
+  for (let k = 0; k < 12; k++) {
+    const a = k * Math.PI / 6;
+    loadBox('instrument-interface-lug', 0.085, 0.09, 0.14, 'titanium', new Vector3(Math.cos(a) * 0.96, payload.position.y + 0.33, Math.sin(a) * 0.96));
+  }
+  let hoistTime = 0;
+  const updateHoist = (dt: number) => {
+    hoistTime += dt;
+    // Curso vertical curto, com patamares de inspeção e partida/parada sem salto.
+    const phase = (hoistTime % 28) / 28;
+    const travel = Math.min(1, Math.max(0, (0.5 - Math.abs(phase - 0.5)) * 4 - 0.42));
+    hoist.position.y = 9.2 + 0.85 * travel * travel * (3 - 2 * travel);
+    const top = HALL.craneY + 1;
+    const bottom = hoist.position.y + 0.4;
+    for (const cable of cables) {
+      cable.position.y = (top + bottom) / 2;
+      cable.scaling.y = top - bottom;
+    }
+  };
+  updateHoist(0);
 
   // Mezanino de observação na parede norte: laje, pilares, guarda-corpo e escada
   const mezY = 4.5, mezD = 3;
@@ -222,6 +305,15 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
   const glass = MeshBuilder.CreatePlane('mezWindow', { width: W - 8, height: 2 }, scene);
   glass.position = new Vector3(0, mezY + 1.6, -D / 2 + 0.05); glass.rotation.y = Math.PI; glass.material = mats.get('glass');
 
+  // Galeria de observação envidraçada acima do mezanino; montantes, vergas e rodapé lavável.
+  for (let k = -5; k <= 5; k++) {
+    const x = k * 2.7;
+    mem.block(new Vector3(x, 6.54, -D / 2 + 0.08), new Vector3(2.59, 1.71, 0.11), 'darkSteel');
+    mem.block(new Vector3(x, 6.54, -D / 2 + 0.145), new Vector3(2.43, 1.54, 0.075), 'glass');
+    mem.block(new Vector3(x - 1.27, 6.54, -D / 2 + 0.19), new Vector3(0.09, 1.76, 0.12), 'aluminum');
+  }
+  for (const y of [5.66, 7.43]) mem.block(new Vector3(0, y, -D / 2 + 0.18), new Vector3(30.1, 0.13, 0.22), 'galvanized');
+
   // Antecâmara com chuveiro de ar (entrada de pessoas) ao lado do portão
   mem.block(new Vector3(-W / 2 + 3, 1.3, D / 2 - 1.6), new Vector3(2.4, 2.6, 3), 'cleanroomPanel');
   mem.block(new Vector3(-W / 2 + 3, 1.1, D / 2 - 3.12), new Vector3(1.0, 2.1, 0.06), 'glass');
@@ -231,13 +323,25 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
     mem.block(new Vector3(s * (W / 2 - 0.5), 7, 0), new Vector3(0.6, 0.12, D - 2), 'galvanized');
     for (const [dy, mat] of [[0.35, 'paintedWhite'], [0.55, 'blueWall']] as const) mem.bar(new Vector3(s * (W / 2 - 0.4), 7 + dy, -D / 2 + 1), new Vector3(s * (W / 2 - 0.4), 7 + dy, D / 2 - 1), 0.12, 0.12, mat, 'cyl');
   }
+  // Dutos de insuflamento, juntas flangeadas e bocas de retorno.
+  for (const x of [-15.2, 15.2]) {
+    mem.block(new Vector3(x, 11.4, 0), new Vector3(1.35, 0.76, 43), 'galvanized');
+    for (let z = -20; z <= 20; z += 4) {
+      mem.block(new Vector3(x, 11.4, z), new Vector3(1.44, 0.86, 0.12), 'aluminum');
+      mem.block(new Vector3(x, 10.99, z + 1.5), new Vector3(1.14, 0.09, 0.84), 'hepaFilter');
+      for (const dx of [-0.66, 0.66]) {
+        mem.bar(new Vector3(x + dx, 11.05, z), new Vector3(x + dx, H, z), 0.034, 0.034, 'steel', 'cyl');
+      }
+    }
+  }
+
   // Pontos de energia e gases descendo da calha leste para a área de testes
   for (const z of [-8, -4]) {
     mem.bar(new Vector3(W / 2 - 0.5, 7, z), new Vector3(W / 2 - 0.5, 1.2, z), 0.12, 0.08, 'galvanized');
     mem.block(new Vector3(W / 2 - 0.55, 1.1, z), new Vector3(0.25, 0.5, 0.4), 'paintedWhite');
   }
-  const shadowCasters = [...mem.all(), hook, parasol];
-  return { floor, members: mem, craneHook: hook.position.clone(), shadowCasters };
+  const shadowCasters = [...mem.all(), ...hoistParts];
+  return { floor, members: mem, updateHoist, shadowCasters };
 }
 
 /** Equipamentos de integração e teste, posicionados por área de trabalho. Devolve as malhas (para sombras). */
@@ -264,6 +368,13 @@ export function buildHallEquipment(scene: Scene, mats: MaterialLibrary, mem: Mem
     mem.block(new Vector3(15.78, 1.0, z), new Vector3(0.04, 1.9, 0.56), 'blackAnodized');
     screen(new Vector3(15.75, 1.45, z), -Math.PI / 2, 0.48, 0.32, k % 2 ? screenA : screenB);
     for (let u = 0; u < 5; u++) mem.block(new Vector3(15.74, 0.35 + u * 0.18, z), new Vector3(0.02, 0.12, 0.5), u % 2 ? 'aluminum' : 'darkSteel');
+  }
+  for (let rack = 0; rack < 4; rack++) {
+    const z = -9 + rack * 0.65;
+    for (let row = 0; row < 5; row++) {
+      mem.block(new Vector3(15.717, 0.36 + row * 0.18, z - 0.13), new Vector3(0.014, 0.013, 0.20), 'grating');
+      mem.block(new Vector3(15.715, 0.36 + row * 0.18, z + 0.16), new Vector3(0.012, 0.017, 0.022), row % 2 ? 'lampEmissive' : 'padGreen');
+    }
   }
   // Bancada de controle com dois monitores e teclado
   mem.block(new Vector3(13, 0.74, -5.2), new Vector3(2.4, 0.05, 0.8), 'paintedWhite');
@@ -309,6 +420,14 @@ export function buildHallEquipment(scene: Scene, mats: MaterialLibrary, mem: Mem
   };
   cart(-7.8, -6.5, 0.2);
   cart(7.5, 2.8, -0.3);
+  // Postos de conferência junto ao corredor de inspeção: leitor, estojo ESD e alça.
+  for (const x of [-12, -4, 4, 12]) {
+    mem.block(new Vector3(x, 0.47, 9.65), new Vector3(0.08, 0.94, 0.08), 'galvanized');
+    mem.block(new Vector3(x, 0.95, 9.65), new Vector3(0.5, 0.05, 0.34), 'aluminum');
+    mem.block(new Vector3(x, 1.02, 9.65), new Vector3(0.36, 0.1, 0.24), 'blackAnodized');
+    mem.block(new Vector3(x, 1.075, 9.65), new Vector3(0.24, 0.012, 0.13), 'glass');
+    mem.block(new Vector3(x, 0.03, 9.65), new Vector3(0.42, 0.06, 0.38), 'darkSteel');
+  }
   // Bancada de preparação com microscópio/estereoscópio e tela
   mem.block(new Vector3(-9.5, 0.88, 6.2), new Vector3(2.4, 0.05, 0.9), 'paintedWhite');
   for (const dx of [-1.1, 1.1]) mem.block(new Vector3(-9.5 + dx, 0.44, 6.2), new Vector3(0.06, 0.88, 0.8), 'darkSteel');
@@ -331,6 +450,25 @@ export function buildHallEquipment(scene: Scene, mats: MaterialLibrary, mem: Mem
   }
   for (const dx of [-0.58, 0.58]) for (const dz of [-1.08, 1.08]) mem.block(lift.add(new Vector3(dx, liftH + 0.55, dz)), new Vector3(0.04, 1.1, 0.04), 'yellowSafety');
 
+  // Cilindros hidráulicos, cabeças dos pinos e conjunto de translação da plataforma.
+  for (const x of [-0.36, 0.36]) {
+    mem.bar(lift.add(new Vector3(x, 0.53, 0.6)), lift.add(new Vector3(x, 1.25, -0.34)), 0.14, 0.14, 'darkSteel', 'cyl');
+    mem.bar(lift.add(new Vector3(x, 1.25, -0.34)), lift.add(new Vector3(x, 1.63, -0.86)), 0.074, 0.074, 'steel', 'cyl');
+  }
+  for (const side of [-1, 1]) {
+    for (let tier = 0; tier < 3; tier++) {
+      const y = 0.9 + tier * 0.6;
+      mem.bar(lift.add(new Vector3(side * 0.48, y, 0)), lift.add(new Vector3(side * 0.58, y, 0)), 0.13, 0.13, 'titanium', 'cyl');
+    }
+    for (const z of [-0.81, 0.81]) {
+      const x = side * 0.57;
+      mem.bar(lift.add(new Vector3(x * 0.82, 0.226, z)), lift.add(new Vector3(x * 1.21, 0.226, z)), 0.42, 0.42, 'rubber', 'cyl');
+      mem.bar(lift.add(new Vector3(x * 1.21, 0.226, z)), lift.add(new Vector3(x * 1.25, 0.226, z)), 0.19, 0.19, 'aluminum', 'cyl');
+    }
+  }
+  mem.block(lift.add(new Vector3(0.58, liftH + 0.87, 0.69)), new Vector3(0.19, 0.27, 0.42), 'darkSteel');
+  mem.block(lift.add(new Vector3(0.58, liftH + 1.02, 0.65)), new Vector3(0.13, 0.026, 0.18), 'glass');
+
   // ── Escada de plataforma móvel (atrás da sonda) com degraus e corrimão
   const st = new Vector3(2.2, 0, 4.6);
   for (let k = 0; k < 8; k++) mem.block(st.add(new Vector3(0, 0.2 + k * 0.22, -k * 0.25)), new Vector3(0.8, 0.04, 0.26), 'grating');
@@ -340,5 +478,47 @@ export function buildHallEquipment(scene: Scene, mats: MaterialLibrary, mem: Mem
     mem.bar(st.add(new Vector3(s * 0.43, 1.0, 0.1)), st.add(new Vector3(s * 0.43, 2.85, -1.9)), 0.04, 0.04, 'yellowSafety', 'cyl');
     mem.bar(st.add(new Vector3(s * 0.45, 0, -2.65)), st.add(new Vector3(s * 0.45, 1.85, -2.65)), 0.06, 0.06, 'aluminum');
   }
+  // Área de logística atrás do posto de integração: estantes, contentores e suportes de transporte.
+  const caseAt = (x: number, y: number, z: number, w: number, h: number, d: number, mat: MaterialKey) => {
+    mem.block(new Vector3(x, y + h / 2, z), new Vector3(w, h, d), mat);
+    for (const side of [-1, 1]) {
+      mem.block(new Vector3(x + side * w * 0.31, y + h * 0.76, z + d / 2 + 0.018), new Vector3(0.1, 0.14, 0.042), 'steel');
+      mem.block(new Vector3(x + side * w * 0.46, y + h * 0.49, z + d / 2), new Vector3(0.072, h, 0.08), 'darkSteel');
+    }
+    mem.block(new Vector3(x, y + h * 0.88, z), new Vector3(w + 0.025, 0.045, d + 0.025), 'rubber');
+    mem.block(new Vector3(x, y + h * 0.51, z + d / 2 + 0.026), new Vector3(w * 0.22, h * 0.19, 0.022), 'paintedWhite');
+  };
+  for (const [x, z] of [[-13.9, -11.8], [13.1, -13.6], [-14.2, 15.7], [13.8, 15.7]] as const) {
+    for (const dx of [-1.63, 1.63]) for (const dz of [-0.47, 0.47]) {
+      mem.block(new Vector3(x + dx, 1.18, z + dz), new Vector3(0.08, 2.36, 0.08), 'blueWall');
+    }
+    for (const y of [0.27, 1.01, 1.75]) {
+      mem.block(new Vector3(x, y, z), new Vector3(3.34, 0.11, 1.02), 'galvanized');
+      caseAt(x - 0.83, y + 0.055, z, 1.4, 0.45, 0.75, 'rackGrey');
+      caseAt(x + 0.78, y + 0.055, z, 1.29, 0.4, 0.72, 'darkSteel');
+    }
+    for (const side of [-1, 1]) {
+      mem.bar(new Vector3(x - 1.59 * side, 0.3, z - 0.46), new Vector3(x + 1.59 * side, 2.28, z - 0.46), 0.042, 0.042, 'steel');
+    }
+  }
+
+  // Pórtico móvel de apoio e berço para a peça suspensa. Permanecem atrás da zona de trabalho.
+  const gantryX = -5.3, gantryZ = -10.3;
+  mem.block(new Vector3(gantryX, 4.27, gantryZ), new Vector3(4.65, 0.34, 0.28), 'yellowSafety');
+  for (const side of [-1, 1]) {
+    const x = gantryX + side * 2.12;
+    mem.block(new Vector3(x, 0.29, gantryZ), new Vector3(0.3, 0.19, 2.03), 'blueWall');
+    mem.bar(new Vector3(x, 0.39, gantryZ), new Vector3(x, 4.3, gantryZ), 0.23, 0.26, 'blueWall');
+    for (const dz of [-0.69, 0.69]) {
+      mem.bar(new Vector3(x, 0.42, gantryZ + dz), new Vector3(x, 1.39, gantryZ), 0.12, 0.12, 'steel');
+      mem.bar(new Vector3(x - 0.14, 0.16, gantryZ + dz), new Vector3(x + 0.14, 0.16, gantryZ + dz), 0.26, 0.26, 'rubber', 'cyl');
+    }
+  }
+  for (const side of [-1, 1]) {
+    mem.block(new Vector3(-4 + side * 1.24, 0.38, -6.9), new Vector3(0.15, 0.67, 1.4), 'blueWall');
+    mem.block(new Vector3(-4 + side * 1.24, 0.74, -6.9), new Vector3(0.28, 0.08, 1.45), 'rubber');
+  }
+  caseAt(4.5, 0.14, -7.1, 1.9, 0.81, 1.22, 'rackGrey');
+  caseAt(7.4, 0.11, 6.6, 1.18, 0.54, 0.82, 'blueWall');
   return out;
 }

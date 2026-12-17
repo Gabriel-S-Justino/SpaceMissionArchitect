@@ -8,8 +8,8 @@
  * cada componente vêm do catálogo do jogo; detalhes sem cota pública (nervuras, suportes, abraçadeiras,
  * perfil da tubeira) são aproximações visuais.
  */
-import { Color3, Mesh, MeshBuilder, Quaternion, type Scene, TransformNode, Vector3 } from '@babylonjs/core';
-import type { ComponentSpec } from '../../types/catalog';
+import { Color3, Mesh, MeshBuilder, Quaternion, type Scene, TransformNode, Vector3, VertexData } from '@babylonjs/core';
+import type { ComponentSpec, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import { getComponent } from '../catalog';
 import type { MaterialLibrary } from './materials';
@@ -48,7 +48,7 @@ export class ProbeModel {
   private booms = new Map<string, { len: number; truss: Mesh; sensor: Mesh; sensor2: Mesh }>();
   private deployment = 1;
 
-  constructor(private scene: Scene, private mats: MaterialLibrary, parent?: TransformNode) {
+  constructor(private scene: Scene, private mats: MaterialLibrary, parent?: TransformNode, private mission?: MissionId) {
     this.root = new TransformNode('probe-root', scene);
     if (parent) this.root.parent = parent;
   }
@@ -103,7 +103,7 @@ export class ProbeModel {
   /** Calcula a posição de montagem de cada componente instalado (determinística). */
   layout(installed: InstalledComponent[]): Map<string, { mount: Vector3; normal: Vector3 }> {
     const busSpec = installed.map((i) => getComponent(i.componentId)).find((c) => c.mount === 'bus');
-    const [w, d, h] = busSpec?.dimensionsM ?? DEFAULT_BUS;
+    const [w, d, h] = this.envelope(busSpec?.dimensionsM ?? DEFAULT_BUS);
     const out = new Map<string, { mount: Vector3; normal: Vector3 }>();
     const counters: Record<string, number> = {};
     const next = (k: string) => (counters[k] = (counters[k] ?? -1) + 1);
@@ -117,8 +117,8 @@ export class ProbeModel {
       let normal = new Vector3(0, 1, 0);
       switch (c.mount) {
         case 'bus': mount = Vector3.Zero(); break;
-        case 'nadir': { const [a, b] = grid(next('nadir'), 3, w * 0.9, h * 0.9); mount = new Vector3(a, h / 2 + b, d / 2); normal = new Vector3(0, 0, 1); break; }
-        case 'internal': { const [a, b] = grid(next('internal'), 3, w * 0.9, h * 0.9); mount = new Vector3(a, h / 2 + b, -d / 2); normal = new Vector3(0, 0, -1); break; }
+        case 'nadir': { const [a, b] = grid(next('nadir'), 3, w * (this.mission === 'jupiter-system' ? 0.53 : 0.9), h * 0.9); mount = new Vector3(a, h / 2 + b, d / 2); normal = new Vector3(0, 0, 1); break; }
+        case 'internal': { const [a, b] = grid(next('internal'), 3, w * (this.mission === 'jupiter-system' ? 0.53 : 0.9), h * 0.9); mount = new Vector3(a, h / 2 + b, -d / 2); normal = new Vector3(0, 0, -1); break; }
         case 'side-panel': { const i = next('side'); const side = i % 2 === 0 ? 1 : -1; mount = new Vector3(side * w / 2, h * 0.28, 0); normal = new Vector3(side, 0, 0); break; }
         case 'wing': { mount = new Vector3(w / 2, h * 0.72, 0); normal = new Vector3(1, 0, 0); break; }
         case 'top': { const i = next('top'); const ang = (i / 5) * Math.PI * 2 + 0.6; mount = new Vector3(Math.cos(ang) * w * 0.36, h, Math.sin(ang) * d * 0.36); break; }
@@ -177,24 +177,65 @@ export class ProbeModel {
         break;
       }
       case 'imager-multispectral': case 'hires-camera': case 'context-camera': {
-        const sc = spec.id === 'context-camera' ? 0.5 : 1;
-        box('body', 0.55 * sc, 0.45 * sc, 0.4 * sc, 'blackAnodized', new Vector3(0, 0, 0.2 * sc));
-        cyl('barrel', 0.32 * sc, 0.5 * sc, 'aluminum', new Vector3(0, 0, 0.6 * sc), Math.PI / 2);
-        cyl('baffle', 0.36 * sc, 0.25 * sc, 'blackAnodized', new Vector3(0, 0, 0.92 * sc), Math.PI / 2, 0.46 * sc);
-        cyl('lens', 0.26 * sc, 0.02, 'glass', new Vector3(0, 0, 1.05 * sc), Math.PI / 2);
+        const aperture = Math.min(dx, dy);
+        const mount = spec.id === 'hires-camera' ? 'carbon' : 'blackAnodized';
+        box('carrier', dx * 0.96, dy * 0.87, dz * 0.22, 'aluminum', new Vector3(0, 0, dz * 0.14));
+        box('electronics', dx * 0.82, dy * 0.76, dz * 0.34, mount, new Vector3(0, 0, dz * 0.25));
+        const tubes = spec.id === 'imager-multispectral' ? 2 : 1;
+        for (let index = 0; index < tubes; index++) {
+          const x = tubes === 2 ? (index - 0.5) * dx * 0.46 : 0;
+          const r = aperture * (tubes === 2 ? 0.18 : 0.33);
+          lathe('baffle' + index, [[r * 0.88, -dz * 0.27], [r, -dz * 0.2], [r, dz * 0.23],
+            [r * 0.96, dz * 0.24], [r * 0.86, dz * 0.18], [r * 0.84, -dz * 0.16]],
+            'blackAnodized', new Vector3(x, 0, dz * 0.66)).rotation.x = Math.PI / 2;
+          cyl('lens' + index, r * 1.65, dz * 0.025, 'glass', new Vector3(x, 0, dz * 0.78), Math.PI / 2);
+          detail(cyl('barrel-collar' + index, r * 2.1, dz * 0.07, mount === 'carbon' ? 'titanium' : 'aluminum',
+            new Vector3(x, 0, dz * 0.53), Math.PI / 2));
+        }
         break;
       }
       case 'sounder-ir-mw': case 'radiometer-erb': case 'nir-spectrometer': case 'neutron-spectrometer': case 'gamma-spectrometer': case 'laser-altimeter': {
-        box('body', dx * 0.8, dy * 0.8, 0.35, 'mliSilver', new Vector3(0, 0, 0.18));
-        cyl('aperture', Math.min(dx, dy) * 0.45, 0.25, 'blackAnodized', new Vector3(0, 0, 0.45), Math.PI / 2);
-        for (let k = -1; k <= 1; k++) box(`fin${k}`, 0.02, dy * 0.7, 0.25, 'radiatorWhite', new Vector3(k * dx * 0.25 + dx * 0.42, 0, 0.18));
-        if (spec.id === 'sounder-ir-mw') cyl('scan', 0.4, 0.3, 'aluminum', new Vector3(0, dy * 0.35, 0.4), 0);
+        const a = Math.min(dx, dy);
+        const housing = spec.id === 'neutron-spectrometer' ? 'paintedWhite' : spec.id === 'nir-spectrometer' ? 'carbon' : 'mliSilver';
+        box('deck', dx * 0.98, dy * 0.92, dz * 0.11, 'aluminum', new Vector3(0, 0, dz * 0.09));
+        box('detector', dx * 0.82, dy * 0.76, dz * 0.58, housing, new Vector3(0, 0, dz * 0.41));
+        if (spec.id === 'gamma-spectrometer' || spec.id === 'neutron-spectrometer') {
+          const gamma = spec.id === 'gamma-spectrometer';
+          cyl('detector-can', a * (gamma ? 0.58 : 0.76), dz * 0.22, gamma ? 'titanium' : 'paintedWhite',
+            new Vector3(0, 0, dz * 0.76), Math.PI / 2);
+          detail(cyl('detector-collar', a * 0.77, dz * 0.055, 'aluminum', new Vector3(0, 0, dz * 0.72), Math.PI / 2));
+        } else if (spec.id === 'nir-spectrometer') {
+          box('slit-frame', dx * 0.56, dy * 0.38, dz * 0.13, 'blackAnodized', new Vector3(0, 0, dz * 0.75));
+          box('slit-window', dx * 0.43, dy * 0.065, dz * 0.02, 'glass', new Vector3(0, 0, dz * 0.824));
+        } else if (spec.id === 'laser-altimeter') {
+          for (const x of [-0.22, 0.22]) {
+            const d = a * (x < 0 ? 0.25 : 0.41);
+            cyl('optics-' + x, d, dz * 0.18, 'blackAnodized', new Vector3(dx * x, 0, dz * 0.76), Math.PI / 2);
+            cyl('window-' + x, d * 0.73, dz * 0.015, 'glass', new Vector3(dx * x, 0, dz * 0.857), Math.PI / 2);
+          }
+        } else {
+          const scan = spec.id === 'sounder-ir-mw';
+          const rot = scan ? 0.94 : Math.PI / 2;
+          cyl('optics-yoke', a * 0.68, dz * 0.19, 'aluminum', new Vector3(0, 0, dz * 0.76), rot);
+          cyl('radiometry-window', a * 0.52, dz * 0.045, scan ? 'steel' : 'blackAnodized',
+            new Vector3(0, Math.cos(rot) * dz * 0.095, dz * (0.76 + Math.sin(rot) * 0.095)), rot);
+        }
         break;
       }
       case 'sar-sl': case 'microwave-radiometer': {
-        const panel = box('panel', 0.08, dz, dx, 'solarCell', new Vector3(0.1, 0, 0));
-        panel.rotation.z = 0;
-        box('frame', 0.12, dz + 0.08, dx + 0.08, 'darkSteel', new Vector3(0.04, 0, 0));
+        const radar = spec.id === 'sar-sl';
+        box('frame', dy * 0.64, dz, dx, 'carbon', new Vector3(dy * 0.35, 0, 0));
+        if (radar) {
+          for (let row = 0; row < 4; row++) {
+            box('radar-tile-' + row, dy * 0.25, dz * 0.9, dx * 0.235, 'radiatorWhite',
+              new Vector3(dy * 0.79, 0, dx * (row - 1.5) / 4));
+          }
+        } else {
+          for (const z of [-0.26, 0.26]) {
+            cyl('feed-' + z, dz * 0.38, dy * 0.29, 'aluminum', new Vector3(dy * 0.73, 0, dx * z), 0, dz * 0.28).rotation.z = -Math.PI / 2;
+            cyl('aperture-' + z, dz * 0.25, dy * 0.04, 'blackAnodized', new Vector3(dy * 0.9, 0, dx * z)).rotation.z = -Math.PI / 2;
+          }
+        }
         break;
       }
       case 'radiators': {
@@ -210,48 +251,57 @@ export class ProbeModel {
       case 'solar-gaas': case 'solar-articulated': case 'solar-giant': {
         // Asas em sanfona: braço (yoke) + painéis ligados por dobradiças. Recolhidas, as asas ficam dobradas
         // contra a lateral do barramento (cabem na coifa); estendidas, abrem em linha reta para fora.
-        const span = dx, width = dz;
+        const radial = this.mission === 'jupiter-system';
+        const single = this.mission === 'leo-climate';
+        const span = dx * (radial ? 2 / 3 : 1), width = dz * (single ? 1.2 : 1);
         const panels = spec.id === 'solar-giant' ? 4 : 3;
         const pw = span / panels;
         const yokeLen = 0.9;
         const wings: SolarWing[] = [];
-        for (const side of [1, -1]) {
-          const wing = new TransformNode(`${instanceId}-wing${side}`, s);
+        const positions = radial ? [0, 2 * Math.PI / 3, -2 * Math.PI / 3] : single ? [0] : [0, Math.PI];
+        for (const [index, azimuth] of positions.entries()) {
+          const side = !radial && index === 1 ? -1 : 1;
+          const wingId = index + 1;
+          const wing = new TransformNode(`${instanceId}-wing${wingId}`, s);
           wing.parent = node;
           // Mesma geometria espelhada: o ponto de montagem é o lado +x; o lado −x fica no outro lado do barramento
-          wing.position.x = side === 1 ? 0 : -this.bus[0];
+          wing.position.set(
+            this.bus[0] * (Math.cos(azimuth) - 1) / 2, 0,
+            -this.bus[1] * Math.sin(azimuth) / Math.sqrt(3),
+          );
+          if (radial) wing.rotation.y = azimuth;
           const hinges: TransformNode[] = [];
-          const root = new TransformNode(`${instanceId}-hinge${side}-0`, s);
+          const root = new TransformNode(`${instanceId}-hinge${wingId}-0`, s);
           root.parent = wing;
           hinges.push(root);
           // Braço em V (yoke) de tubos de carbono, da articulação de raiz até os dois cantos internos do painel
           for (const dz of [-1, 1]) {
-            const y = strut(`yoke${side}${dz}`, new Vector3(side * 0.12, 0, 0), new Vector3(side * yokeLen, 0, dz * width * 0.42), 0.05, 'carbon');
+            const y = strut(`yoke${wingId}${dz}`, new Vector3(side * 0.12, 0, 0), new Vector3(side * yokeLen, 0, dz * width * 0.42), 0.05, 'carbon');
             y.parent = root;
           }
-          const yokeBar = cyl(`yokeBar${side}`, 0.05, width * 0.84, 'carbon', new Vector3(side * yokeLen, 0, 0), Math.PI / 2);
+          const yokeBar = cyl(`yokeBar${wingId}`, 0.05, width * 0.84, 'carbon', new Vector3(side * yokeLen, 0, 0), Math.PI / 2);
           yokeBar.parent = root;
           // Acionamento do painel (SADA) na lateral do corpo: carcaça e flange
-          const drive = cyl(`drive${side}`, spec.id === 'solar-articulated' ? 0.26 : 0.2, 0.18, 'darkSteel', new Vector3(side * 0.06, 0, 0));
+          const drive = cyl(`drive${wingId}`, spec.id === 'solar-articulated' ? 0.26 : 0.2, 0.18, 'darkSteel', new Vector3(side * 0.06, 0, 0));
           drive.rotation.z = Math.PI / 2;
           drive.parent = wing;
           let prev = root, prevLen = yokeLen;
           for (let p = 0; p < panels; p++) {
-            const hinge = new TransformNode(`${instanceId}-hinge${side}-${p + 1}`, s);
+            const hinge = new TransformNode(`${instanceId}-hinge${wingId}-${p + 1}`, s);
             hinge.parent = prev;
             hinge.position.x = side * prevLen;
             // Substrato em colmeia de alumínio com faces de carbono (2,5 cm) e células só na face ativa
-            const frame = add(MeshBuilder.CreateBox(`${instanceId}-f${side}${p}`, { width: pw - 0.02, height: 0.025, depth: width + 0.03 }, s));
+            const frame = add(MeshBuilder.CreateBox(`${instanceId}-f${wingId}${p}`, { width: pw - 0.02, height: 0.025, depth: width + 0.03 }, s));
             frame.material = m.get('carbon');
             frame.parent = hinge;
             frame.position = new Vector3(side * pw / 2, -0.0125, 0);
-            const panel = add(MeshBuilder.CreateBox(`${instanceId}-p${side}${p}`, { width: pw - 0.07, height: 0.006, depth: width - 0.03 }, s));
+            const panel = add(MeshBuilder.CreateBox(`${instanceId}-p${wingId}${p}`, { width: pw - 0.07, height: 0.006, depth: width - 0.03 }, s));
             panel.material = m.get('solarCell');
             panel.parent = hinge;
             panel.position = new Vector3(side * pw / 2, 0.003, 0);
             // Dobradiças com mola entre painéis (duas por linha de dobra)
             for (const dz of [-0.36, 0.36]) {
-              const pin = detail(add(MeshBuilder.CreateCylinder(`${instanceId}-hp${side}${p}${dz}`, { diameter: 0.045, height: 0.14, tessellation: 10 }, s)));
+              const pin = detail(add(MeshBuilder.CreateCylinder(`${instanceId}-hp${wingId}${p}${dz}`, { diameter: 0.045, height: 0.14, tessellation: 10 }, s)));
               pin.material = m.get('titanium');
               pin.parent = hinge;
               pin.rotation.x = Math.PI / 2;
@@ -303,11 +353,44 @@ export class ProbeModel {
         for (let k = 0; k < 3; k++) cyl(`rod${k}`, 0.05, 0.6, 'copper', new Vector3(-0.2 + k * 0.2, 0, -0.06), 0).rotation.z = Math.PI / 2;
         break;
       }
-      case 'sun-sensor': box('s', 0.1, 0.05, 0.1, 'glass', new Vector3(0, 0.03, 0)); break;
-      case 'gyroscopes': case 'obc-moderate': case 'obc-radhard': case 'ranging-transponder': case 'heaters': case 'gravity-transponder': {
-        box('box', dx, dy, 0.18, spec.id === 'obc-radhard' ? 'titanium' : 'darkSteel', new Vector3(0, 0, -0.09));
-        for (let k = 0; k < 5; k++) box(`rib${k}`, dx * 0.9, 0.012, 0.03, 'aluminum', new Vector3(0, -dy / 2 + (k + 1) * dy / 6, -0.19));
-        cyl('conn', 0.05, 0.08, 'copper', new Vector3(dx * 0.35, dy * 0.3, -0.2), Math.PI / 2);
+      case 'sun-sensor': case 'gnss-receiver': {
+        const rf = spec.id === 'gnss-receiver';
+        box('mounting-flange', dx, dz * 0.23, dy, 'aluminum', new Vector3(0, dz * 0.115, 0));
+        box('housing', dx * 0.8, dz * 0.58, dy * 0.8, 'blackAnodized', new Vector3(0, dz * 0.51, 0));
+        box(rf ? 'ceramic-patch' : 'photodiode', dx * 0.65, dz * 0.13, dy * 0.65, rf ? 'radiatorWhite' : 'glass', new Vector3(0, dz * 0.875, 0));
+        if (!rf) {
+          box('mask-x', dx * 0.62, dz * 0.06, dy * 0.045, 'aluminum', new Vector3(0, dz * 0.96, 0));
+          box('mask-y', dx * 0.045, dz * 0.06, dy * 0.62, 'aluminum', new Vector3(0, dz * 0.96, 0));
+        }
+        break;
+      }
+      case 'heaters': {
+        box('kapton', dx, dy, dz * 0.2, 'mliGold', new Vector3(0, 0, -dz * 0.12));
+        for (let k = 0; k < 6; k++) {
+          box('heater-trace-' + k, dx * 0.73, dy * 0.044, dz * 0.035, 'copper', new Vector3(0, dy * (k - 2.5) * 0.13, -dz * 0.236));
+        }
+        break;
+      }
+      case 'gyroscopes': case 'obc-moderate': case 'obc-radhard': case 'ranging-transponder': case 'gravity-transponder': {
+        const gyro = spec.id === 'gyroscopes';
+        const processor = spec.id.startsWith('obc-');
+        const radiation = spec.id === 'obc-radhard';
+        const ranging = spec.id === 'ranging-transponder';
+        box('mounting-flange', dx, dy, dz * 0.10, 'aluminum', new Vector3(0, 0, -dz * 0.06));
+        box('housing', dx * 0.82, dy * 0.80, dz * 0.66, radiation ? 'titanium' : 'blackAnodized', new Vector3(0, 0, -dz * 0.43));
+        if (gyro) {
+          cyl('sensor-cap', Math.min(dx, dy) * 0.53, dz * 0.14, 'titanium', new Vector3(0, 0, -dz * 0.83), Math.PI / 2);
+        } else {
+          const count = radiation ? 7 : processor ? 4 : ranging ? 3 : 2;
+          for (let k = 0; k < count; k++) {
+            detail(box('rib-' + k, dx * 0.72, dy * 0.04, dz * 0.11, 'aluminum', new Vector3(0, dy * (k / (count - 1) - 0.5) * 0.62, -dz * 0.8)));
+          }
+        }
+        for (const x of (gyro ? [-0.28] : [-0.26, 0.26])) {
+          const p = new Vector3(dx * x, dy * 0.26, -dz * 0.89);
+          cyl('connector-' + x, Math.min(dx, dy) * (processor ? 0.14 : 0.19), dz * 0.16, 'steel', p, Math.PI / 2);
+          detail(cyl('contact-' + x, Math.min(dx, dy) * 0.08, dz * 0.035, 'copper', p.add(new Vector3(0, 0, -dz * 0.08)), Math.PI / 2));
+        }
         break;
       }
       case 'hydrazine-thrusters': case 'rcs-control-thrusters': {
@@ -359,7 +442,6 @@ export class ProbeModel {
       }
       case 'xband-tx': cyl('helix', 0.1, 0.3, 'aluminum', new Vector3(0, 0, 0.15), Math.PI / 2); box('amp', 0.2, 0.15, 0.08, 'darkSteel', new Vector3(0, -0.15, 0.04)); break;
       case 'sband-ttc': cyl('whip', 0.03, 0.6, 'aluminum', new Vector3(0, 0.3, 0)); cyl('base', 0.12, 0.05, 'darkSteel', new Vector3(0, 0.03, 0)); break;
-      case 'gnss-receiver': cyl('patch', 0.18, 0.04, 'paintedWhite', new Vector3(0, 0.02, 0)); break;
       case 'hga-sx': case 'hga-large': {
         // Refletor parabólico (f/D = 0,35) em compósito com pintura branca térmica, borda reforçada, nervuras
         // radiais no verso, subrefletor Cassegrain em tripé e corneta de alimentação no centro. Montado no
@@ -438,28 +520,92 @@ export class ProbeModel {
     return node;
   }
 
+  private envelope(dimensions: readonly [number, number, number]): [number, number, number] {
+    const [w, d, h] = dimensions;
+    return this.mission === 'leo-climate' ? [w * 0.76, d, h] : [w, d, h];
+  }
+
+  private busLayer(name: string, w: number, d: number, y: number, height: number): Mesh {
+    if (!this.mission) {
+      const box = MeshBuilder.CreateBox(name, { width: w, depth: d, height }, this.scene);
+      box.position.y = y + height / 2;
+      return box;
+    }
+    const outline = this.mission === 'jupiter-system'
+      ? [[0.50, 0], [0.25, 0.50], [-0.25, 0.50], [-0.50, 0], [-0.25, -0.50], [0.25, -0.50]]
+      : this.mission === 'lunar-he3'
+        ? Array.from({ length: 24 }, (_, i) => {
+          const a = i * Math.PI / 12;
+          const rounded = (t: number) => Math.sign(t) * Math.abs(t) ** 0.57 * 0.5;
+          return [rounded(Math.cos(a)), rounded(Math.sin(a))];
+        })
+        : [[0.50, 0.36], [0.34, 0.50], [-0.34, 0.50], [-0.50, 0.36], [-0.50, -0.36], [-0.34, -0.50], [0.34, -0.50], [0.50, -0.36]];
+    const bevel = Math.min(0.028, height / 3);
+    const rings = [[0, 0.96], [bevel, 1], [height - bevel, 1], [height, 0.96]];
+    const points: number[] = [], indices: number[] = [], uvs: number[] = [];
+    const n = outline.length;
+    for (let row = 0; row < rings.length; row++) {
+      const [dy, ratio] = rings[row]!;
+      for (let col = 0; col <= n; col++) {
+        const [x, z] = outline[col % n]!;
+        points.push(x! * w * ratio!, y + dy!, z! * d * ratio!);
+        uvs.push(col / n, dy! / height);
+        if (row && col) {
+          const b = row * (n + 1) + col;
+          const a = b - n - 1;
+          indices.push(a - 1, b, b - 1, a - 1, a, b);
+        }
+      }
+    }
+    const cap = (offset: number, top: boolean) => {
+      const start = points.length / 3;
+      for (let i = 0; i < n; i++) {
+        const from = (offset + i) * 3;
+        points.push(points[from]!, points[from + 1]!, points[from + 2]!);
+        const [x, z] = outline[i]!;
+        uvs.push(x! + 0.5, z! + 0.5);
+        if (i > 1) indices.push(start, start + (top ? i - 1 : i), start + (top ? i : i - 1));
+      }
+    };
+    cap(0, false);
+    cap(3 * (n + 1), true);
+    const normals: number[] = [];
+    VertexData.ComputeNormals(points, indices, normals);
+    const data = new VertexData();
+    Object.assign(data, { positions: points, indices, normals, uvs });
+    const mesh = new Mesh(name, this.scene);
+    data.applyToMesh(mesh);
+    if (this.mission !== 'lunar-he3') mesh.convertToFlatShadedMesh();
+    return mesh;
+  }
+
   private buildBus(spec: ComponentSpec, instanceId: string, node: TransformNode): void {
     const s = this.scene;
-    const [w, d, h] = spec.dimensionsM;
+    const [w, d, h] = this.envelope(spec.dimensionsM);
     this.bus = [w, d, h];
-    const body = MeshBuilder.CreateBox(`${instanceId}-body`, { width: w, depth: d, height: h }, s);
-    body.position.y = h / 2;
-    body.material = this.mats.get(this.skin === 'gold' ? 'mliGold' : this.skin === 'silver' ? 'mliSilver' : 'aluminum');
+    const profile = this.mission === 'jupiter-system' ? 'juno-hex' : this.mission === 'lunar-he3' ? 'lro-rounded' : this.mission === 'leo-climate' ? 'landsat-chamfer' : 'standard';
+    const mainHeight = this.mission === 'lunar-he3' ? h * 0.73 : h;
+    const body = this.busLayer(instanceId + '-' + profile + '-body', w, d, 0, mainHeight);
     tag(body, instanceId, spec.id).parent = node;
     this.busMeshes = [body];
-    // Painéis estruturais, bordas e anel adaptador
-    for (const y of [0.02, h - 0.02]) {
-      const deck = MeshBuilder.CreateBox(`${instanceId}-deck${y}`, { width: w + 0.06, depth: d + 0.06, height: 0.05 }, s);
-      deck.position.y = y;
-      deck.material = this.mats.get('paintedWhite');
+    if (this.mission === 'lunar-he3') {
+      const crown = this.busLayer(instanceId + '-propulsion-module', w * 0.78, d * 0.78, mainHeight, h - mainHeight);
+      crown.material = this.mats.get('mliGold');
+      tag(crown, instanceId, spec.id).parent = node;
+    }
+    const deckHeight = this.mission === 'lunar-he3' ? mainHeight : h;
+    for (const y of [0, deckHeight - 0.044]) {
+      const deck = this.busLayer(instanceId + '-deck-' + y, w + 0.03, d + 0.03, y, 0.044);
+      deck.material = this.mats.get(this.mission === 'jupiter-system' ? 'carbon' : 'aluminum');
       tag(deck, instanceId, spec.id).parent = node;
     }
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-      const edge = MeshBuilder.CreateBox(`${instanceId}-edge${sx}${sz}`, { width: 0.06, depth: 0.06, height: h }, s);
-      edge.position = new Vector3((sx * w) / 2, h / 2, (sz * d) / 2);
-      edge.material = this.mats.get('darkSteel');
-      tag(edge, instanceId, spec.id).parent = node;
+    if (this.mission === 'leo-climate') {
+      const bay = MeshBuilder.CreateBox(instanceId + '-optical-deck', { width: w * 0.76, depth: 0.10, height: h * 0.44 }, s);
+      bay.position = new Vector3(0, h * 0.64, d * 0.49);
+      bay.material = this.mats.get('blackAnodized');
+      tag(bay, instanceId, spec.id).parent = node;
     }
+    this.setSkin(this.skin);
     // Interface com o lançador: anel de separação com cinta de fixação (tipo Marman) sob o deck inferior
     const ringDia = Math.min(w, d) * 0.7;
     const ring = MeshBuilder.CreateCylinder(`${instanceId}-adapter`, { diameterTop: ringDia, diameterBottom: ringDia * 1.04, height: 0.08, tessellation: 48 }, s);
@@ -471,7 +617,7 @@ export class ProbeModel {
     band.material = this.mats.get('steel');
     tag(band, instanceId, spec.id).parent = node;
     // Canaletas de chicote elétrico nas arestas verticais das faces ±X (ligam os painéis eletrônicos)
-    for (const sx of [-1, 1]) {
+    if (!this.mission || this.mission === 'leo-climate') for (const sx of [-1, 1]) {
       const tray = MeshBuilder.CreateBox(`${instanceId}-tray${sx}`, { width: 0.05, depth: 0.08, height: h * 0.8 }, s);
       tray.position = new Vector3(sx * (w / 2 + 0.03), h / 2, -d / 2 + 0.12);
       tray.material = this.mats.get('darkSteel');
@@ -514,7 +660,8 @@ export class ProbeModel {
   setSkin(skin: 'none' | 'gold' | 'silver'): void {
     this.skin = skin;
     const body = this.busMeshes[0];
-    if (body) body.material = this.mats.get(skin === 'gold' ? 'mliGold' : skin === 'silver' ? 'mliSilver' : 'aluminum');
+    const fallback = this.mission === 'jupiter-system' ? 'mliGold' : this.mission === 'lunar-he3' ? 'mliSilver' : 'aluminum';
+    if (body) body.material = this.mats.get(skin === 'gold' ? 'mliGold' : skin === 'silver' ? 'mliSilver' : fallback);
   }
 
   /** Adiciona um componente diretamente na posição final (sem animação). */

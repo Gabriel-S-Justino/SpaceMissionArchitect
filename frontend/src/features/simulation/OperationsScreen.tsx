@@ -101,9 +101,9 @@ export function OperationsScreen() {
   }, [ctrl, timeline]);
   // Sonda montada (mesmos componentes do hangar) em tamanho real
   useEffect(() => {
-    if (ctrl) ctrl.setProbe(campaign.spacecraft.installed, power.arraysDeployed || !power.hasSolarArrays);
+    if (ctrl) ctrl.setProbe(campaign.spacecraft.installed, power.arraysDeployed || !power.hasSolarArrays, mission.id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctrl, campaign.spacecraft.installed]);
+  }, [ctrl, campaign.spacecraft.installed, mission.id]);
   useEffect(() => { ctrl?.setClock({ running: running && !pendingEvent, warp, holdAt: pendingHold?.t ?? null }); }, [ctrl, running, warp, pendingHold?.t, pendingEvent]);
   useEffect(() => {
     if (!ctrl) return;

@@ -1,0 +1,13 @@
+✓ abrir a aplicação (3794 ms)
+✓ nome só com espaços é rejeitado (5822 ms)
+✓ identificação (11240 ms)
+✓ seleção da missão (10870 ms)
+✓ hangar: lançador bloqueado sem estrutura (130 ms)
+✓ hangar: arquitetura de referência (9067 ms)
+✓ escolher lançador (14969 ms)
+✓ planejamento (7501 ms)
+✓ briefing aprovado (8640 ms)
+✓ plataforma e verificações (35375 ms)
+  estado final do lançamento: ÓRBITA ATINGIDA
+✓ lançamento até a órbita (206861 ms)
+  vista da sonda: câmera a 22 m, atitude nadir, estágio acoplado: false

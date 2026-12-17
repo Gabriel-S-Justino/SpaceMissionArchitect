@@ -62,6 +62,7 @@ export function OrbitHud({ ctrl, children, initialFocus = 'trajectory' }: { ctrl
               Sonda: {info.segmentLabel} · altitude {fmtDistance(info.altitudeM)} sobre {info.centerName === 'Sol' ? 'a fotosfera do Sol' : `a superfície (${info.centerName})`} · {fmtDistance(info.distanceM)} do centro · {(info.speedMS / 1000).toFixed(2)} km/s
             </div>
           )}
+          {shown === 'system' && <div className="muted">Cinturão principal · amostra procedural entre 2,1 e 3,3 UA. {scale === 'physical' ? 'Use a visualização didática para distinguir os asteroides.' : 'Rochas ampliadas para visualização.'}</div>}
           {children}
         </div>
       )}

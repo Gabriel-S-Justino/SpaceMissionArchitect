@@ -23,7 +23,8 @@ export function StartScreen() {
   }
 
   return (
-    <div style={{ position: 'absolute', left: 'clamp(16px, 7vw, 120px)', top: '50%', transform: 'translateY(-50%)', maxWidth: 520 }}>
+    <section className="start-scroll" tabIndex={0} aria-label="Identificação do diretor de missão">
+      <div className="start-content">
       <h1 className="logo">Space Mission<span>Architect</span></h1>
       <p className="muted" style={{ maxWidth: 440, lineHeight: 1.5 }}>Simulador educacional de planejamento, montagem, lançamento e operação de missões espaciais robóticas, com física orbital e dados técnicos rastreáveis.</p>
       <form onSubmit={submit} className="panel" style={{ padding: 16, marginTop: 18 }} aria-label="Identificação do jogador">
@@ -44,6 +45,7 @@ export function StartScreen() {
         <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>CC BY 4.0</a>).
         {' '}Modelo da sonda Juno: <a href="https://github.com/nasa/NASA-3D-Resources" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>NASA 3D Resources</a>.
       </p>
-    </div>
+      </div>
+    </section>
   );
 }

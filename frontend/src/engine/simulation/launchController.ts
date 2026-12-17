@@ -268,7 +268,7 @@ export class LaunchController {
         if (this.countdown <= 3 && this.sim.phase === 'prelaunch') {
           this.sim.ignite();
           this.state = 'ignition';
-          this.log(this.sim.t, 'ignition', 'ignition', `Ignição dos motores (T−3 s): ${this.setup.vehicle.stages[0]?.name}`, 'info');
+          this.afterSteps();
         }
         break;
       }
@@ -276,21 +276,23 @@ export class LaunchController {
       case 'flight': {
         if (this.paused) break;
         this.countdown -= dt;
-        if (this.state === 'ignition' && this.ignitionFailure && this.sim.t > 1.6) {
-          this.sim.abort('pad-shutdown');
-          this.state = 'aborted';
-          this.outcome = 'pad-abort';
-          this.log(this.sim.t, 'ignition', 'fail-ignition', 'Falha de ignição detectada: aborto automático na plataforma, motores desligados em sequência', 'grave');
-          this.ignitionFailure = false;
-          break;
-        }
         const stepDt = this.sim.opts.dt;
         this.accumulator += dt * this.timeWarp;
         const started = performance.now();
         let steps = 0;
-        while (this.accumulator >= stepDt) {
+        while (this.accumulator + 1e-10 >= stepDt && !this.sim.isFinished) {
+          if (this.state === 'ignition' && this.ignitionFailure && this.sim.t >= 1.6) {
+            this.sim.abort('pad-shutdown');
+            this.state = 'aborted';
+            this.outcome = 'pad-abort';
+            this.log(this.sim.t, 'ignition', 'fail-ignition', 'Falha de ignição detectada: aborto automático na plataforma, motores desligados em sequência', 'grave');
+            this.ignitionFailure = false;
+            this.accumulator = 0;
+            break;
+          }
+
           this.sim.step();
-          this.accumulator -= stepDt;
+          this.accumulator = Math.max(0, this.accumulator - stepDt);
           steps++;
           if (performance.now() - started > 12) {
             // Simulação mais lenta que o tempo real: preserva a física e informa a degradação

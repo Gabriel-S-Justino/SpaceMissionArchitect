@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Engine } from '@babylonjs/core';
+import type { AbstractEngine } from '@babylonjs/core';
 import { useScene } from '../../components/useScene';
 import { fmtKg, SourceRef, Stat, StatusChip } from '../../components/ui';
 import { findVehicle, getMission, launchVehicles } from '../../engine/catalog';
@@ -9,7 +9,7 @@ import { createRocketHangarScene } from '../../engine/scenes/otherScenes';
 import { useCampaign } from '../../store/campaignStore';
 
 const maxHeight = Math.max(...launchVehicles.vehicles.map((v) => v.heightM));
-const factory = (e: Engine) => createRocketHangarScene(e, maxHeight);
+const factory = (e: AbstractEngine) => createRocketHangarScene(e, maxHeight);
 
 export function VehicleScreen() {
   const ctrl = useScene('rocket-hangar', factory);

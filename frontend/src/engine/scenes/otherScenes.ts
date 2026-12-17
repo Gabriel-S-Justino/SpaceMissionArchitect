@@ -2,10 +2,10 @@
  * Cenas: tela inicial, hangar de lançadores, briefing 3D e visualização orbital.
  */
 import {
-  Color3, Color4, Curve3, type Engine, GlowLayer, HighlightLayer, type Mesh, MeshBuilder, PointerEventTypes,
+  Color3, Color4, Curve3, type AbstractEngine, GlowLayer, HighlightLayer, type Mesh, MeshBuilder, PointerEventTypes,
   StandardMaterial, type TransformNode, Vector3,
 } from '@babylonjs/core';
-import type { LaunchVehicle } from '../../types/catalog';
+import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
 import { loadNasaModel } from '../entities/nasaModels';
@@ -19,7 +19,7 @@ import { lattice, stairs } from './padStructures';
 import { createStarfield } from './starfield';
 
 /* ───────────────────────── Tela inicial ───────────────────────── */
-export function createStartScene(engine: Engine): SceneController {
+export function createStartScene(engine: AbstractEngine): SceneController {
   const base = createBaseScene(engine, { clear: new Color4(0.005, 0.008, 0.015, 1), target: new Vector3(0, 0, 0), radius: 26, alpha: -2.2, beta: 1.35, shadows: false, exposure: 1.0, maxZ: 20000, environment: 'space', environmentIntensity: 0.35 });
   const { scene, mats, camera, sun } = base;
   camera.inputs.clear();
@@ -48,10 +48,12 @@ export function createStartScene(engine: Engine): SceneController {
   });
   const glow = new GlowLayer('glow', scene);
   glow.intensity = 0.4;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let t = 0;
   return {
     scene,
     update(dt) {
+      if (reducedMotion.matches) return;
       t += dt;
       earth.rotation.y += dt * 0.01;
       hero.rotation.y += dt * 0.05;
@@ -68,7 +70,7 @@ export interface RocketHangarController extends SceneController {
   currentHeight(): number;
 }
 
-export function createRocketHangarScene(engine: Engine, maxHeightM: number): RocketHangarController {
+export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: number): RocketHangarController {
   // Galpão dimensionado para o maior veículo do catálogo
   const H = Math.ceil(maxHeightM * 1.18);
   const base = createBaseScene(engine, { clear: new Color4(0.05, 0.06, 0.07, 1), target: new Vector3(0, 30, 0), radius: 140, alpha: -Math.PI / 2.3, beta: 1.32, maxZ: 6000, exposure: 1.15, environment: 'hangar', environmentIntensity: 0.8 });
@@ -147,7 +149,7 @@ export interface BriefingController extends SceneController {
   highlight(componentId: string | null): void;
 }
 
-export function createBriefingScene(engine: Engine): BriefingController {
+export function createBriefingScene(engine: AbstractEngine, mission: MissionId): BriefingController {
   const base = createBaseScene(engine, { clear: new Color4(0.03, 0.04, 0.05, 1), target: new Vector3(0, 2, 0), radius: 16, alpha: -Math.PI / 2.1, beta: 1.25, maxZ: 3000, environment: 'hangar', environmentIntensity: 0.8 });
   const { scene, mats, camera, shadows } = base;
   const floor = MeshBuilder.CreateGround('floor', { width: 200, height: 200 }, scene);
@@ -162,7 +164,7 @@ export function createBriefingScene(engine: Engine): BriefingController {
   const pedestal = MeshBuilder.CreateCylinder('pedestal', { diameter: 3.2, height: 0.8, tessellation: 48 }, scene);
   pedestal.position.y = 0.4;
   pedestal.material = mats.get('darkSteel');
-  const probe = new ProbeModel(scene, mats);
+  const probe = new ProbeModel(scene, mats, undefined, mission);
   probe.root.position.y = 0.8;
   let rocket: RocketModel | null = null;
   const hl = new HighlightLayer('briefHl', scene);

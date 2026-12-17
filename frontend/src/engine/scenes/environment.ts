@@ -1,6 +1,6 @@
 /** Construtores de ambientes reutilizados pelas cenas: hangar industrial, céu estrelado e planetas (texturas reais em planets.ts). */
 import {
-  ArcRotateCamera, Color3, Color4, Constants, DefaultRenderingPipeline, DirectionalLight, type Engine,
+  ArcRotateCamera, Color3, Color4, Constants, DefaultRenderingPipeline, DirectionalLight, type AbstractEngine,
   HemisphericLight, ImageProcessingConfiguration, Matrix, Mesh, MeshBuilder, RawCubeTexture, Scene, ShadowGenerator,
   StandardMaterial, Vector3,
 } from '@babylonjs/core';
@@ -74,7 +74,7 @@ export function environmentCube(scene: Scene, kind: EnvironmentKind, sunDir = ne
   return tex;
 }
 
-export function createBaseScene(engine: Engine, opts: { clear: Color4; target: Vector3; radius: number; alpha?: number; beta?: number; exposure?: number; shadows?: boolean; maxZ?: number; environment?: EnvironmentKind; environmentIntensity?: number }): BaseScene {
+export function createBaseScene(engine: AbstractEngine, opts: { clear: Color4; target: Vector3; radius: number; alpha?: number; beta?: number; exposure?: number; shadows?: boolean; maxZ?: number; environment?: EnvironmentKind; environmentIntensity?: number }): BaseScene {
   const scene = new Scene(engine);
   scene.clearColor = opts.clear;
   scene.imageProcessingConfiguration.toneMappingEnabled = true;
@@ -112,9 +112,9 @@ export function createBaseScene(engine: Engine, opts: { clear: Color4; target: V
   let pipeline: DefaultRenderingPipeline | null = null;
   try {
     pipeline = new DefaultRenderingPipeline('pipeline', true, scene, [camera]);
-    // MSAA na textura do pós-processamento: sem isso o antisserrilhamento pedido ao Engine se perde, porque a
+    // MSAA na textura do pós-processamento: sem isso o antisserrilhamento pedido ao AbstractEngine se perde, porque a
     // cena é desenhada numa textura intermediária sem multiamostragem (bordas e linhas ficavam serrilhadas)
-    pipeline.samples = engine.webGLVersion >= 2 ? 4 : 1;
+    pipeline.samples = Math.min(4, engine.getCaps().maxMSAASamples);
     pipeline.fxaaEnabled = pipeline.samples < 4;
     // Bloom só para fontes realmente intensas (luminárias, Sol, pluma); estrelas e superfícies ficam abaixo
     pipeline.bloomEnabled = true;
@@ -135,7 +135,7 @@ export function createBaseScene(engine: Engine, opts: { clear: Color4; target: V
       }
       if (pipeline) {
         pipeline.bloomEnabled = level > 0;
-        pipeline.samples = engine.webGLVersion >= 2 ? (level === 2 ? 4 : level === 1 ? 2 : 1) : 1;
+        pipeline.samples = Math.min(engine.getCaps().maxMSAASamples, 2 ** level);
         pipeline.fxaaEnabled = pipeline.samples < 4;
       }
       engine.setHardwareScalingLevel(level === 0 ? 1.5 : 1);

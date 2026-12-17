@@ -85,6 +85,17 @@ export class RobotArm {
     const lampHead = cyl('lamp', 0.07, 0.07, this.yawNode, 'darkSteel', new Vector3(0.24, 0.55, -0.25), undefined, 12);
     lampHead.material = this.lamp;
 
+    const flangeFasteners = (id: string, parent: TransformNode, faceX: number, ring: number, count: number) => {
+      for (let i = 0; i < count; i++) {
+        const angle = i * 2 * Math.PI / count;
+        cyl(id + '-fastener-' + i, 0.041, 0.026, parent, 'galvanized',
+          new Vector3(faceX, Math.cos(angle) * ring, Math.sin(angle) * ring), X, 6);
+      }
+    };
+    const nameplate = box('service-nameplate', 0.28, 0.16, 0.016, this.yawNode, 'aluminum', new Vector3(0, 0.24, 0.413));
+    nameplate.isPickable = false;
+    box('motor-connector', 0.18, 0.11, 0.12, this.yawNode, 'darkSteel', new Vector3(0.22, 0.35, -0.26));
+
     // ── Ombro (eixo 2, horizontal em X): carcaça do redutor no eixo, motor ao lado
     this.shoulderNode = new TransformNode(`${name}-shoulder`, scene);
     this.shoulderNode.parent = this.yawNode;
@@ -93,7 +104,14 @@ export class RobotArm {
     cyl('j2Gear', 0.52, 0.08, this.shoulderNode, 'darkSteel', new Vector3(0.34, 0, 0), X);
     cyl('j2Motor', 0.24, 0.42, this.shoulderNode, 'blackAnodized', new Vector3(0.57, 0, 0), X);
     cyl('j2MotorCap', 0.26, 0.05, this.shoulderNode, 'steel', new Vector3(0.79, 0, 0), X);
-    link('upper', L1 - 0.35, 0.36, 0.46, this.shoulderNode, 0.18);
+    link('upper', L1 - 0.35, 0.43, 0.51, this.shoulderNode, 0.18);
+    flangeFasteners('shoulder-flange', this.shoulderNode, 0.39, 0.213, 8);
+    for (const x of [-0.225, 0.225]) {
+      for (const y of [0.77, 1.47]) {
+        box('upper-service-panel', 0.034, 0.54, 0.28, this.shoulderNode, 'orangePaint', new Vector3(x, y, 0));
+        box('upper-stiffener', 0.047, 0.49, 0.028, this.shoulderNode, 'robotOrange', new Vector3(x, y, -0.10));
+      }
+    }
     // Esteira de cabos ao longo do elo (lado −X), com abraçadeiras
     const hose = (n: string, parent: TransformNode, x: number, z: number, y0: number, y1: number) => {
       const t = MeshBuilder.CreateTube(`${name}-${n}`, { path: [new Vector3(x, y0, z), new Vector3(x - 0.04, (y0 + y1) / 2, z), new Vector3(x, y1, z)], radius: 0.035, tessellation: 10 }, scene);
@@ -110,7 +128,12 @@ export class RobotArm {
     cyl('j3Motor', 0.2, 0.36, this.elbowNode, 'blackAnodized', new Vector3(0.38, 0, 0), X);
     cyl('j3MotorCap', 0.22, 0.04, this.elbowNode, 'steel', new Vector3(0.57, 0, 0), X);
     box('wristMotors', 0.34, 0.5, 0.34, this.elbowNode, 'darkSteel', new Vector3(0, -0.32, 0));
-    link('fore', L2 - 0.3, 0.26, 0.3, this.elbowNode, 0.12);
+    link('fore', L2 - 0.3, 0.32, 0.35, this.elbowNode, 0.12);
+    flangeFasteners('elbow-flange', this.elbowNode, 0.26, 0.192, 6);
+    box('forearm-wiring-cover', 0.22, 0.78, 0.074, this.elbowNode, 'darkSteel', new Vector3(0, 0.98, -0.174));
+    for (const y of [0.66, 0.81, 0.96, 1.11, 1.26]) {
+      box('wiring-cover-rib', 0.17, 0.028, 0.032, this.elbowNode, 'galvanized', new Vector3(0, y, -0.221));
+    }
     // Anel do eixo de rolagem do antebraço (eixo 4, não animado: a garra trabalha sempre no plano vertical)
     cyl('j4Ring', 0.3, 0.07, this.elbowNode, 'darkSteel', new Vector3(0, 0.55, 0));
     hose('hoseFore', this.elbowNode, -0.19, -0.08, 0.2, L2 - 0.25);
@@ -121,6 +144,8 @@ export class RobotArm {
     this.wristNode.position.y = L2;
     cyl('j5Housing', 0.26, 0.32, this.wristNode, 'darkSteel', Vector3.Zero(), X);
     cyl('j6Flange', 0.2, 0.08, this.wristNode, 'steel', new Vector3(0, 0.17, 0));
+    cyl('force-torque-sensor', 0.19, 0.036, this.wristNode, 'blackAnodized', new Vector3(0, 0.223, 0));
+    box('wrist-signal-socket', 0.086, 0.063, 0.10, this.wristNode, 'copper', new Vector3(0.13, 0.157, 0.01));
     // Garra paralela: corpo, trilhos, dedos com sapatas e câmera de inspeção
     box('gripBody', 0.3, 0.14, 0.16, this.wristNode, 'blackAnodized', new Vector3(0, 0.28, 0));
     box('gripRail', 0.34, 0.03, 0.05, this.wristNode, 'steel', new Vector3(0, 0.36, 0));
