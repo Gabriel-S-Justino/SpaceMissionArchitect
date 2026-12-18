@@ -157,3 +157,21 @@ describe('sonda recolhida cabe na coifa do lançador', () => {
     expect(Vector3.Zero()).toBeTruthy();
   });
 });
+
+it.each(MISSIONS)('reutiliza peças compatíveis e descarta as removidas em %s', mission => {
+  const { scene, mats } = setup();
+  const probe = new ProbeModel(scene, mats, undefined, mission);
+  const installed = referenceConfig(mission).installed;
+  probe.rebuild(installed);
+  const original = probe.partNodes;
+  const count = scene.meshes.length;
+  probe.rebuild(installed);
+  for (const part of original) expect(probe.getPart(part.instanceId)?.node).toBe(part.node);
+  expect(scene.meshes.length).toBe(count);
+  const removed = original.at(-1)!;
+  probe.rebuild(installed.filter(i => i.instanceId !== removed.instanceId));
+  expect(removed.node.isDisposed()).toBe(true);
+  probe.rebuild(installed);
+  expect(scene.meshes.length).toBe(count);
+  scene.getEngine().dispose();
+});

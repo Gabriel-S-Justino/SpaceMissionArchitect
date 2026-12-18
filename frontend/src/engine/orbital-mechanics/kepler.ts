@@ -154,7 +154,12 @@ export function lambert(mu: number, r1: V3, r2: V3, tof: number, prograde = true
   const A = Math.sin(dtheta) * Math.sqrt((n1 * n2) / (1 - Math.cos(dtheta)));
   if (!Number.isFinite(A) || Math.abs(A) < 1e-12) throw new Error('Lambert: geometria degenerada (posições colineares)');
   const y = (z: number) => n1 + n2 + (A * (z * stumpffS(z) - 1)) / Math.sqrt(stumpffC(z));
-  const F = (z: number) => (y(z) / stumpffC(z)) ** 1.5 * stumpffS(z) + A * Math.sqrt(y(z)) - Math.sqrt(mu) * tof;
+  const target = Math.sqrt(mu) * tof;
+  const F = (z: number) => {
+    const C = stumpffC(z), S = stumpffS(z);
+    const yz = n1 + n2 + (A * (z * S - 1)) / Math.sqrt(C);
+    return (yz / C) ** 1.5 * S + A * Math.sqrt(yz) - target;
+  };
   // Começa onde y > 0 e procura a raiz de F por bissecção + secante (robusto para transferências longas)
   let lo = -4 * Math.PI * Math.PI, hi = 4 * Math.PI * Math.PI - 1e-6;
   while (y(lo) < 0 && lo < hi) lo += 0.1;

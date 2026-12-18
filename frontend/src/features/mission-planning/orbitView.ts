@@ -49,14 +49,45 @@ export function timelineInput(mission: MissionSpec, plan: MissionPlan, profile: 
 
 /** Linha do tempo (com cache: a construção resolve Lambert e cônicas e leva de 10 a 700 ms). */
 const cache = new Map<string, MissionTimeline>();
-export function missionTimeline(mission: MissionSpec, plan: MissionPlan, profile: MissionProfile, opts: TimelineOptions = {}): MissionTimeline {
-  const input = timelineInput(mission, plan, profile, opts);
+
+function remember(key: string, timeline: MissionTimeline) {
+  cache.delete(key);
+  cache.set(key, timeline);
+  if (cache.size > 12) cache.delete(cache.keys().next().value!);
+  return timeline;
+}
+
+export async function resolveTimeline(input: TimelineInput, signal?: AbortSignal): Promise<MissionTimeline> {
+  signal?.throwIfAborted();
   const key = JSON.stringify(input);
-  let tl = cache.get(key);
-  if (!tl) {
-    tl = buildTimeline(input);
-    if (cache.size > 12) cache.clear();
-    cache.set(key, tl);
+  const cached = cache.get(key);
+  if (cached) return remember(key, cached);
+  if (input.kind !== 'interplanetary' || typeof Worker === 'undefined') {
+    return remember(key, buildTimeline(input));
   }
-  return tl;
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./orbital.worker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return remember(key, buildTimeline(input));
+  }
+  let abort: () => void = () => {};
+  try {
+    const result = await new Promise<MissionTimeline>((resolve, reject) => {
+      abort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', abort);
+      worker.onmessage = ({ data }) => data.timeline ? resolve(data.timeline) : reject(new Error(data.error));
+      worker.onmessageerror = () => reject(new Error('Resposta orbital inválida.'));
+      worker.onerror = event => {
+        event.preventDefault();
+        try { resolve(buildTimeline(input)); } catch (error) { reject(error); }
+      };
+      worker.postMessage(input);
+    });
+    signal?.throwIfAborted();
+    return remember(key, result);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    worker.terminate();
+  }
 }

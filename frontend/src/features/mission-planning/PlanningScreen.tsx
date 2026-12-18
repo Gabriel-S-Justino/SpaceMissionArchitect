@@ -9,7 +9,7 @@ import { useCampaign } from '../../store/campaignStore';
 import type { RangeParam } from '../../types/catalog';
 import type { EarthOrbitPlan, JupiterPlan, LunarPlan, MissionPlan } from '../../types/campaign';
 import { OrbitHud } from '../simulation/OrbitHud';
-import { missionTimeline } from './orbitView';
+import { resolveTimeline, timelineInput } from './orbitView';
 
 function Slider({ label, unit, range, value, step = 1, onChange, testId, hint }: { label: string; unit: string; range: RangeParam; value: number; step?: number; onChange: (v: number) => void; testId?: string; hint?: string }) {
   return (
@@ -34,10 +34,10 @@ export function PlanningScreen() {
   // Prévia da trajetória física (inserção nominal); a construção espera os controles pararem de mexer
   const [trajNote, setTrajNote] = useState<string[]>([]);
   const prepared = useRef<{ plan: MissionPlan; notes: string[] } | null>(null);
-  const ctrl = useScene('orbit-planning', engine => {
+  const ctrl = useScene('orbit-planning', async engine => {
     const scene = createOrbitScene(engine);
     try {
-      const tl = missionTimeline(mission, plan, profile);
+      const tl = await resolveTimeline(timelineInput(mission, plan, profile));
       scene.setMission({ timeline: tl, vehicle: null, separationT: null });
       scene.setClock({ running: false, holdAt: null });
       scene.setTime(tl.departure ? tl.departure.t + 3600 : 0);
@@ -56,9 +56,11 @@ export function PlanningScreen() {
       prepared.current = null;
       return;
     }
-    const id = setTimeout(() => {
+    const job = new AbortController();
+    const id = setTimeout(async () => {
       try {
-        const tl = missionTimeline(mission, plan, profile);
+        const tl = await resolveTimeline(timelineInput(mission, plan, profile), job.signal);
+        if (job.signal.aborted) return;
         ctrl.setMission({ timeline: tl, vehicle: null, separationT: null });
         ctrl.setClock({ running: false, holdAt: null });
         // Mostra a transferência inteira: o instante logo depois da partida (ou a órbita, na missão terrestre)
@@ -66,10 +68,11 @@ export function PlanningScreen() {
         ctrl.setFocus('trajectory');
         setTrajNote(tl.notes);
       } catch (err) {
+        if (job.signal.aborted) return;
         setTrajNote([`Trajetória não calculada para estes parâmetros (${(err as Error).message}).`]);
       }
     }, 250);
-    return () => clearTimeout(id);
+    return () => { clearTimeout(id); job.abort(); };
   }, [ctrl, mission, plan, profile]);
   const set = (patch: Partial<MissionPlan>) => update(patch);
   const dvAvail = ctx.summary.deltaVAvailableMS;

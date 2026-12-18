@@ -12,7 +12,7 @@ import type { MissionTimeline } from '../../engine/orbital-mechanics/missionTraj
 import { evaluateCheckpoint, chargedManeuver, executeManeuver, plannedManeuvers, type PlannedManeuver } from '../../engine/science/operations';
 import { useCampaign } from '../../store/campaignStore';
 import type { FlightEventRecord } from '../../types/campaign';
-import { missionTimeline } from '../mission-planning/orbitView';
+import { resolveTimeline, timelineInput } from '../mission-planning/orbitView';
 import { fmtWarp, OrbitHud } from './OrbitHud';
 
 const WARPS: (number | 'auto')[] = ['auto', 1, 10, 100, 1000, 1e4, 1e5];
@@ -34,6 +34,33 @@ const INSERTION_LABEL = { captured: 'órbita de destino', 'high-orbit': 'órbita
 
 export function OperationsScreen() {
   const campaign = useCampaign((s) => s.campaign)!;
+  const mission = getMission(campaign.missionId!);
+  const plan = campaign.plan!;
+  const ctx = useMemo(() => validateMission({ mission, config: campaign.spacecraft, vehicleId: campaign.vehicleId, plan, assistance: campaign.assistance }).context, [mission, campaign.spacecraft, campaign.vehicleId, plan, campaign.assistance]);
+  const outcome = campaign.insertionState === 'none' ? undefined : campaign.insertionState;
+  const input = useMemo(() => timelineInput(mission, plan, ctx.profile, {
+    insertion: campaign.orbitInsertion, departureCommandT: campaign.departureCommandT ?? null, outcome,
+  }), [mission, plan, ctx.profile, campaign.orbitInsertion, campaign.departureCommandT, outcome]);
+  const [result, setResult] = useState<{ input: typeof input; timeline: MissionTimeline }>();
+  const [error, setError] = useState<Error>();
+  useEffect(() => {
+    const job = new AbortController();
+    void resolveTimeline(input, job.signal).then(timeline => {
+      if (!job.signal.aborted) setResult({ input, timeline });
+    }, cause => {
+      if (!job.signal.aborted) setError(cause);
+    });
+    return () => job.abort();
+  }, [input]);
+  if (error) throw error;
+  if (!result) return <aside className="side-left panel" role="status">Calculando trajetória…</aside>;
+  return <Operations fullTl={result.timeline} pending={result.input !== input} ctx={ctx} />;
+}
+
+function Operations({ fullTl, pending, ctx }: {
+  fullTl: MissionTimeline; pending: boolean; ctx: ReturnType<typeof validateMission>['context'];
+}) {
+  const campaign = useCampaign((s) => s.campaign)!;
   const recordManeuver = useCampaign((s) => s.recordManeuver);
   const recordEvent = useCampaign((s) => s.recordEvent);
   const recordCheckpoint = useCampaign((s) => s.recordCheckpoint);
@@ -43,7 +70,6 @@ export function OperationsScreen() {
   const plan = campaign.plan!;
   const phase = campaign.stage === 'science' ? 'science' : 'cruise';
 
-  const ctx = useMemo(() => validateMission({ mission, config: campaign.spacecraft, vehicleId: campaign.vehicleId, plan, assistance: campaign.assistance }).context, [mission, campaign.spacecraft, campaign.vehicleId, plan, campaign.assistance]);
   const summary = useMemo(() => analyzeSpacecraft(campaign.spacecraft, mission, plan), [campaign.spacecraft, mission, plan]);
   const maneuvers = useMemo(() => plannedManeuvers(ctx.profile), [ctx.profile]);
   const executable = maneuvers.filter((m) => m.executable);
@@ -67,10 +93,6 @@ export function OperationsScreen() {
   const revDone = recordedIds.has(REV_EVENT);
   const setOpsClock = useCampaign((s) => s.setOpsClock);
   const vehicle = findVehicle(campaign.vehicleId) ?? null;
-  // Trajetória física: estado real do fim da subida, comando de partida e resultado da inserção final
-  const outcome = insertion === 'none' ? undefined : insertion;
-  const fullTl = useMemo<MissionTimeline>(() => missionTimeline(mission, plan, ctx.profile, { insertion: campaign.orbitInsertion, departureCommandT: campaign.departureCommandT ?? null, outcome }),
-    [mission, plan, ctx.profile, campaign.orbitInsertion, campaign.departureCommandT, outcome]);
   const hasDeparture = fullTl.departure !== null;
   const commanded = campaign.departureCommandT !== null && campaign.departureCommandT !== undefined;
   // Sem comando de partida a sonda continua na órbita de estacionamento (a trajetória de partida não é mostrada)
@@ -106,7 +128,7 @@ export function OperationsScreen() {
   }, [ctrl, timeline, hasDeparture, vehicle, separationT]);
   // A configuração da sonda é congelada depois do lançamento. Ela é construída no destino
   // antes do primeiro quadro, mantendo a fração de abertura recebida no handoff orbital.
-  useEffect(() => { ctrl?.setClock({ running: running && !pendingEvent, warp, holdAt: pendingHold?.t ?? null }); }, [ctrl, running, warp, pendingHold?.t, pendingEvent]);
+  useEffect(() => { ctrl?.setClock({ running: running && !pending && !pendingEvent, warp, holdAt: pendingHold?.t ?? null }); }, [ctrl, running, pending, warp, pendingHold?.t, pendingEvent]);
   useEffect(() => {
     if (!ctrl) return;
     const id = setInterval(() => setInfo(ctrl.info()), 250);
@@ -115,7 +137,7 @@ export function OperationsScreen() {
   // Eventos da trajetória registrados quando o relógio passa por eles (volta completa medida pela posição)
   const clockRef = useRef(campaign.opsClockS ?? 0);
   useEffect(() => {
-    if (!info) return;
+    if (pending || !info) return;
     clockRef.current = info.t;
     if (!revDone && info.revolution.complete) {
       recordEvent({ t: info.t, phase: 'orbit', id: REV_EVENT, label: `Primeira volta completa em torno da Terra: 360° percorridos (medidos pela posição angular) em ${(info.t / 60).toFixed(1)} min`, severity: 'info' });
@@ -208,6 +230,7 @@ export function OperationsScreen() {
   const revPct = Math.round((info?.revolution.fraction ?? (revDone ? 1 : 0)) * 100);
   const failedCapture = insertion === 'flyby';
 
+  if (pending) return <aside className="side-left panel" role="status">Atualizando trajetória…</aside>;
   return (
     <>
       <aside className="side-left panel" aria-label="Operações">

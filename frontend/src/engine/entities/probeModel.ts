@@ -862,14 +862,26 @@ export class ProbeModel {
     this.distributeWings(installed);
   }
 
-  /** Reconstrói tudo de uma vez (usado no briefing e em cenas sem animação). */
-  rebuild(installed: InstalledComponent[]): void {
-    for (const id of [...this.parts.keys()]) this.remove(id);
+  /** Reutiliza a geometria se o barramento e as instâncias forem compatíveis. */
+  rebuild(installed: InstalledComponent[], reuse = true): void {
+    const bus = installed.find(i => getComponent(i.componentId).mount === 'bus');
+    const sameBus = bus && this.parts.get(bus.instanceId)?.componentId === bus.componentId;
+    const next = new Map(installed.map(i => [i.instanceId, i.componentId]));
+    for (const [id, part] of this.parts) {
+      if (!reuse || !sameBus || next.get(id) !== part.componentId) this.remove(id);
+    }
     const lay = this.layout(installed);
     const ordered = [...installed].sort((a, b) => Number(getComponent(b.componentId).mount === 'bus') - Number(getComponent(a.componentId).mount === 'bus'));
     for (const inst of ordered) {
       const l = lay.get(inst.instanceId)!;
-      this.place(inst, l);
+      const existing = this.parts.get(inst.instanceId);
+      if (existing) {
+        existing.mount = l.mount;
+        existing.normal = l.normal;
+        this.applyMount(existing, l);
+      } else {
+        this.place(inst, l);
+      }
     }
     this.distributeWings(installed);
     this.updateSkin(installed);

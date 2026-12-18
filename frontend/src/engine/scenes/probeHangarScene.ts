@@ -259,7 +259,7 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
     current = installed;
     if (rebuilt) {
       // Reconcilia restaurações e alterações em lote sem deixar os braços seguirem pontos obsoletos.
-      probe.rebuild(installed);
+      probe.rebuild(installed, inTransit.size === 0);
       probe.setDeployment(0);
     } else {
       for (const id of prevIds) if (!nextIds.has(id)) animateRemoval(id);

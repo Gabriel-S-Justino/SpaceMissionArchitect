@@ -564,7 +564,8 @@ function arrivalSegments(
 interface EgaPick { tDsm: number; tEga: number; tA: number; vOut: V3; cost: number }
 
 /** Transferências Terra → Júpiter (Lambert) partindo em tEga, para cada tempo de voo; guardadas por data. */
-function transfersFrom(epochMs: number, tEga: number, cache: Map<number, { tA: number; vo: V3; va: number }[]>) {
+type TransferCache = Map<number, { tA: number; vo: V3; va: number; direction: V3; speed: number }[]>;
+function transfersFrom(epochMs: number, tEga: number, cache: TransferCache) {
   const key = Math.round(tEga / 3600);
   let list = cache.get(key);
   if (!list) {
@@ -576,7 +577,8 @@ function transfersFrom(epochMs: number, tEga: number, cache: Map<number, { tA: n
       if (Math.abs(sweptAngle(E.r, rJ, [0, 0, 1]) - Math.PI) < 6 * DEG) continue;
       try {
         const sol = lambert(MU.sun, E.r, rJ, tA - tEga);
-        list.push({ tA, vo: sub(sol.v1, E.v), va: norm(sub(sol.v2, planetVelocity('jupiter', dateAt(epochMs, tA)))) });
+        const vo = sub(sol.v1, E.v);
+        list.push({ tA, vo, speed: norm(vo), direction: unit(vo), va: norm(sub(sol.v2, planetVelocity('jupiter', dateAt(epochMs, tA)))) });
       } catch { /* geometria degenerada */ }
     }
     cache.set(key, list);
@@ -589,7 +591,7 @@ function transfersFrom(epochMs: number, tEga: number, cache: Map<number, { tA: n
  * mais o que o sobrevoo sem propulsão não consegue fazer (diferença de módulo de v∞ e giro além do possível
  * com periapse ≥ 800 km) mais uma parcela do v∞ de chegada a Júpiter (custo da JOI).
  */
-function searchEga(epochMs: number, t0: number, helio0: State, years: number[], fracs: number[], cache: Map<number, { tA: number; vo: V3; va: number }[]>): EgaPick | null {
+function searchEga(epochMs: number, t0: number, helio0: State, years: number[], fracs: number[], cache: TransferCache): EgaPick | null {
   const muS = MU.sun, muE = MU.earth;
   const rpE = RADIUS.earth + 800e3;
   const period = elementsOf(muS, helio0).period;
@@ -610,9 +612,10 @@ function searchEga(epochMs: number, t0: number, helio0: State, years: number[], 
       const v = norm(vIn);
       const dsm = norm(sub(sol.v1, st.v));
       const turnMax = 2 * Math.asin(1 / (1 + (rpE * v * v) / muE));
+      const incoming = unit(vIn);
       for (const o of outs) {
-        const turn = Math.acos(Math.max(-1, Math.min(1, dot(unit(vIn), unit(o.vo)))));
-        const cost = dsm + Math.abs(v - norm(o.vo)) + Math.max(0, turn - turnMax) * v + 0.15 * o.va;
+        const turn = Math.acos(Math.max(-1, Math.min(1, dot(incoming, o.direction))));
+        const cost = dsm + Math.abs(v - o.speed) + Math.max(0, turn - turnMax) * v + 0.15 * o.va;
         if (!pick || cost < pick.cost) pick = { tDsm: t, tEga, tA: o.tA, vOut: o.vo, cost };
       }
     }
@@ -632,7 +635,7 @@ function planJupiter(input: TimelineInput, epochMs: number): { tD: number; vInf:
     // C3 do perfil; a direção do v∞ no plano da eclíptica ajusta o período do laço (alavancagem de v∞)
     const vi = Math.sqrt((input.c3KmS2 ?? 31) * 1e6);
     const loop = (input.loopYears ?? 2) * YEAR;
-    const cache = new Map<number, { tA: number; vo: V3; va: number }[]>();
+    const cache = new Map() as TransferCache;
     let best: { vInf: V3; ega: EgaPick } | null = null;
     for (let a = -45; a <= 45; a += 5) {
       const vInf = rotate(scale(unit(vE), vi), [0, 0, 1], a * DEG);
@@ -767,7 +770,7 @@ function buildJupiter(
     const loop = (input.loopYears ?? 2) * YEAR;
     const yC = p0 ? p0.tEga - plan.tD + dep.tD : dep.tD + loop;
     const fC = p0 ? (p0.tDsm - plan.tD) / elementsOf(muS, { r: planetPosition('earth', date(plan.tD)), v: add(planetVelocity('earth', date(plan.tD)), plan.vInf) }).period : 0.5;
-    const cache = new Map<number, { tA: number; vo: V3; va: number }[]>();
+    const cache = new Map() as TransferCache;
     const pick = searchEga(epochMs, dep.tOut, dep.helio, range(yC - 0.06 * YEAR, yC + 0.06 * YEAR, 0.01 * YEAR), range(Math.max(0.2, fC - 0.08), fC + 0.08, 0.01), cache)
       ?? searchEga(epochMs, dep.tOut, dep.helio, range(dep.tD + loop - 0.4 * YEAR, dep.tD + loop + 0.6 * YEAR, 0.05 * YEAR), range(0.3, 0.7, 0.02), cache);
     if (!pick) throw new Error('Sem DSM viável');
