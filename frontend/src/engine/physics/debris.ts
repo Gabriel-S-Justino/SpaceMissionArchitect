@@ -24,7 +24,7 @@ export interface DetachedBody {
   /** Posição e velocidade no referencial da plataforma (m, m/s). */
   p: Vec3;
   v: Vec3;
-  /** Coeficiente de arrasto efetivo (1/m): Cd·A/(2m). */
+  /** Coeficiente de arrasto efetivo (m²/kg): Cd·A/(2m). */
   drag: number;
   /** Já tocou o solo (ou saiu do alcance da cena)? */
   landed: boolean;

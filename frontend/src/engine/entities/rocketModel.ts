@@ -21,7 +21,7 @@ interface VisualSpec {
 /** Comprimentos aproximados (m) a partir de dados públicos; valores visuais, não de engenharia. */
 const SPECS: Record<string, VisualSpec> = {
   'falcon-9': { segments: [{ len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 0 }, { len: 4.5, dia: 3.66, mat: 'rocketBlack', group: 1 }, { len: 11.1, dia: 3.66, mat: 'rocketWhite', group: 1 }], fairing: { len: 13.2, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox'] },
-  'falcon-heavy': { segments: [{ len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 1 }, { len: 4.5, dia: 3.66, mat: 'rocketBlack', group: 2 }, { len: 11.1, dia: 3.66, mat: 'rocketWhite', group: 2 }], boosters: { count: 2, len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 0, nose: 'rocketWhite', offset: 4.1 }, fairing: { len: 13.2, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox', 'kerolox'] },
+  'falcon-heavy': { segments: [{ len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 1 }, { len: 4.5, dia: 3.66, mat: 'rocketBlack', group: 2 }, { len: 11.1, dia: 3.66, mat: 'rocketWhite', group: 2 }], boosters: { count: 2, len: 41.2, dia: 3.66, mat: 'rocketWhite', group: 0, nose: 'rocketWhite', offset: 4.27 }, fairing: { len: 13.2, dia: 5.2, mat: 'rocketWhite' }, engines: 9, extras: ['gridfins', 'legs'], plume: ['kerolox', 'kerolox', 'kerolox'] },
   starship: { segments: [{ len: 71, dia: 9, mat: 'rocketGrey', group: 0 }, { len: 42, dia: 9, mat: 'rocketGrey', group: 1 }], engines: 33, extras: ['gridfins', 'flaps'], plume: ['methalox', 'methalox'] },
   soyuz: { segments: [{ len: 27.1, dia: 2.95, mat: 'paintedWhite', group: 1 }, { len: 7.667, dia: 2.66, mat: 'rocketGrey', group: 2 }], boosters: { count: 4, len: 19.6, dia: 2.68, mat: 'paintedWhite', group: 0, nose: 'orangePaint', offset: 2.6 }, fairing: { len: 11.433, dia: 4.11, mat: 'paintedWhite' }, engines: 4, extras: ['soyuz-flare'], plume: ['kerolox', 'kerolox', 'kerolox'] },
   'new-glenn': { segments: [{ len: 57.5, dia: 7, mat: 'rocketWhite', group: 0 }, { len: 18.6, dia: 7, mat: 'rocketWhite', group: 1 }], fairing: { len: 21.9, dia: 7, mat: 'rocketWhite' }, engines: 7, plume: ['methalox', 'hydrolox'] },
@@ -45,7 +45,7 @@ export interface RocketModel {
   /** Metades da coifa, articuladas na base (abrem para fora na separação). */
   fairingHalves: TransformNode[];
   /** Envoltória da coifa no referencial do foguete (base, comprimento e diâmetro externo, m). */
-  fairingEnvelope: { baseY: number; len: number; dia: number } | null;
+  fairingEnvelope: { baseY: number; len: number; dia: number; straightFraction: number; tipRadius: number } | null;
   enginePoints: EnginePoint[];
   /** Suportes das câmeras externas, presos ao último estágio (permanecem até a órbita). */
   cameraMounts: { down: TransformNode; up: TransformNode };
@@ -118,7 +118,9 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
       engineNode.position.y = y - 0.2;
       // Boosters têm seu próprio grupo; o núcleo continua sendo o primeiro segmento.
       const count = i === 0 ? spec.engines : vehicle.id === 'new-glenn' ? 2 : vehicle.id === 'starship' ? 6 : vehicle.id === 'soyuz' ? 4 : 1;
-      const bellH = buildEngines(scene, mats, engineNode, count, seg.dia, `g${seg.group}`);
+      const layout = vehicle.id === 'soyuz' && i === 0 ? 'soyuz-core'
+        : vehicle.id === 'starship' && i > 0 ? 'starship-upper' : undefined;
+      const bellH = buildEngines(scene, mats, engineNode, count, seg.dia, `g${seg.group}`, layout);
       enginePoints.push({ group: seg.group, node: engineNode, clusterDia: count === 1 ? seg.dia * 0.55 : seg.dia * 0.82, exitY: -bellH, plume: spec.plume?.[seg.group] ?? 'kerolox' });
     }
     y += seg.len;
@@ -164,7 +166,7 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
       eng.parent = unit;
       eng.position = pos.add(new Vector3(0, -0.2, 0));
       const count = vehicle.id === 'soyuz' ? 4 : spec.engines === 9 ? 9 : 1;
-      const bellH = buildEngines(scene, mats, eng, count, b.dia, `b${k}`);
+      const bellH = buildEngines(scene, mats, eng, count, b.dia, `b${k}`, vehicle.id === 'soyuz' ? 'soyuz-booster' : undefined);
       enginePoints.push({ group: b.group, node: eng, clusterDia: count === 1 ? b.dia * 0.55 : b.dia * 0.82, exitY: -bellH, plume: spec.plume?.[b.group] ?? 'kerolox' });
     }
   }
@@ -177,7 +179,7 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
   let fairingEnvelope: RocketModel['fairingEnvelope'] = null;
   if (spec.fairing) {
     const f = spec.fairing;
-    fairingEnvelope = { baseY: y, len: f.len, dia: f.dia };
+    fairingEnvelope = { baseY: y, len: f.len, dia: f.dia, straightFraction: 0.45, tipRadius: 0.3 };
     fairing = new TransformNode('fairing', scene);
     fairing.parent = root;
     const cylLen = f.len * 0.45;
@@ -205,7 +207,9 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
     }
     y += f.len;
   } else {
-    const r = spec.segments.at(-1)!.dia / 2;
+    const diameter = spec.segments.at(-1)!.dia;
+    const r = diameter / 2;
+    fairingEnvelope = { baseY: y, len: 8, dia: diameter, straightFraction: 0, tipRadius: 0.02 };
     const nose = MeshBuilder.CreateLathe('nose', {
       shape: Array.from({ length: 17 }, (_, index) => {
         const t = index / 16;
@@ -324,7 +328,8 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
   };
 
   return {
-    root, groups, payload, fairing, fairingHalves, fairingEnvelope, enginePoints, cameraMounts, units, unitOffsets, height: y, diameter: Math.max(...spec.segments.map((s) => s.dia)) + (spec.boosters ? spec.boosters.offset * 2 : 0),
+    root, groups, payload, fairing, fairingHalves, fairingEnvelope, enginePoints, cameraMounts, units, unitOffsets, height: y, diameter: Math.max(...spec.segments.map(s => s.dia), spec.fairing?.dia ?? 0,
+      spec.boosters ? 2 * spec.boosters.offset + spec.boosters.dia : 0),
     dispose() { root.dispose(false, false); },
   };
 }
@@ -337,9 +342,9 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
 export function fitPayload(rocket: RocketModel, payload: TransformNode, margin = 0.2): number {
   const env = rocket.fairingEnvelope;
   if (!env) return payload.scaling.x;
-  const cyl = env.len * 0.45;
+  const cyl = env.len * env.straightFraction;
   const rOut = env.dia / 2;
-  const inner = (h: number) => (h < cyl ? rOut : rOut + (0.3 - rOut) * ((h - cyl) / (env.len - cyl))) - 0.08 - margin;
+  const inner = (h: number) => (h < cyl ? rOut : rOut + (env.tipRadius - rOut) * ((h - cyl) / (env.len - cyl))) - 0.08 - margin;
   const excess = () => {
     rocket.root.computeWorldMatrix(true);
     const inv = Matrix.Invert(rocket.root.getWorldMatrix());
@@ -355,16 +360,24 @@ export function fitPayload(rocket: RocketModel, payload: TransformNode, margin =
     }
     return worst;
   };
-  let s = payload.scaling.x;
-  for (let i = 0; i < 30 && excess() > 0 && s > 0.4; i++) {
-    s *= 0.97;
-    payload.scaling.setAll(s);
+  const requested = payload.scaling.x;
+  if (excess() <= 0) return requested;
+  let safe = 0;
+  let tooLarge = requested;
+  // A envoltória diminui com a altura. Mantém a maior escala visual que cabe com folga.
+  for (let i = 0; i < 14; i++) {
+    const trial = (safe + tooLarge) / 2;
+    payload.scaling.setAll(trial);
+    if (excess() <= 0) safe = trial;
+    else tooLarge = trial;
   }
-  return s;
+  payload.scaling.setAll(safe);
+  return safe;
 }
 
 /** Cria as tubeiras e devolve a altura da maior (saída das tubeiras abaixo do nó). */
-function buildEngines(scene: Scene, mats: MaterialLibrary, parent: TransformNode, count: number, dia: number, key: string): number {
+function buildEngines(scene: Scene, mats: MaterialLibrary, parent: TransformNode, count: number, dia: number, key: string,
+  layout?: 'starship-upper' | 'soyuz-core' | 'soyuz-booster'): number {
   const bell = (x: number, z: number, size: number, i: number) => {
     // Perfil aberto da campânula com bordo de saída e interior visível.
     const profile = [[0.22, 0], [0.21, -0.13], [0.31, -0.50], [0.45, -0.96], [0.50, -1.20], [0.485, -1.20]];
@@ -378,13 +391,28 @@ function buildEngines(scene: Scene, mats: MaterialLibrary, parent: TransformNode
   };
   if (count === 1) { bell(0, 0, dia * 0.55, 0); return dia * 0.55 * 1.2; }
   const size = Math.min(1.0, dia / Math.sqrt(count) * 0.9);
-  if (count === 9) {
+  if (count === 9 || count === 7) {
     bell(0, 0, size, 0);
-    for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; bell(Math.cos(a) * dia * 0.32, Math.sin(a) * dia * 0.32, size, k + 1); }
+    for (let k = 0; k < count - 1; k++) { const a = (k / (count - 1)) * Math.PI * 2; bell(Math.cos(a) * dia * 0.32, Math.sin(a) * dia * 0.32, size, k + 1); }
     return size * 1.2;
+  }
+  if (layout === 'starship-upper') {
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      const radius = dia * (i % 2 ? 0.29 : 0.1);
+      bell(Math.cos(a) * radius, Math.sin(a) * radius, i % 2 ? 1.6 : 0.85, i);
+    }
+    return 1.6 * 1.2;
   }
   const rings = count > 12 ? [[3, 0.12], [10, 0.28], [20, 0.43]] as const : [[count, 0.3]] as const;
   let idx = 0;
   for (const [n, r] of rings) for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2; bell(Math.cos(a) * dia * r, Math.sin(a) * dia * r, Math.min(size, 1.3), idx++); }
+  if (layout === 'soyuz-core' || layout === 'soyuz-booster') {
+    const verniers = layout === 'soyuz-core' ? 4 : 2;
+    for (let k = 0; k < verniers; k++) {
+      const a = Math.PI / 4 + k * 2 * Math.PI / verniers;
+      bell(Math.cos(a) * dia * 0.41, Math.sin(a) * dia * 0.41, size * 0.32, idx++);
+    }
+  }
   return Math.min(size, 1.3) * 1.2;
 }

@@ -25,6 +25,8 @@ import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
 import { thrustAtPressure } from '../propulsion/rocket';
 import { atmosphere } from '../atmosphere/us76';
+import { detachedDragFactor } from '../atmosphere/aerodynamics';
+import { createAirSheath } from '../effects/airSheath';
 import { createExhaust, type ExhaustEffect, smokeTexture } from '../effects/exhaust';
 import { createExplosion } from '../effects/explosion';
 import { createSmokeTrail } from '../effects/smokeTrail';
@@ -89,7 +91,10 @@ const FAR = 3e7;
  * plataforma e `fresh` no quadro da separação (a peça começa exatamente onde estava presa e só passa a ser
  * integrada no quadro seguinte, junto com o veículo).
  */
-interface Falling { node: TransformNode; body: DetachedBody; spin: number; axis: Vector3; fresh: boolean }
+interface Falling {
+  node: TransformNode; body: DetachedBody; spin: number; axis: Vector3; fresh: boolean;
+  stage?: { mass: number; diameter: number; length: number; attitude: TransformNode; coat: ReturnType<typeof createAirSheath> };
+}
 
 export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehicle, installed: InstalledComponent[], mission?: MissionId): LaunchPadController {
   const base = createBaseScene(engine, { clear: new Color4(0.45, 0.62, 0.85, 1), target: new Vector3(0, 40, 0), radius: 230, alpha: -Math.PI / 2.6, beta: 1.38, maxZ: FAR, exposure: 1.05, environment: 'outdoor', environmentIntensity: 0.6 });
@@ -257,6 +262,9 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
   let fairingDropped = false;
   let exploded = false;
   const falling: Falling[] = [];
+  const ascentSheath = createAirSheath(scene, rocket.root, new Vector3(0, rocket.height * 0.49, 0),
+    rocket.diameter, rocket.height, G_LOCAL);
+  const stageAxis = Vector3.Zero();
   const frame: PadFrame = { mu: MU_EARTH, radius: R_EARTH, rate: OMEGA_EARTH * Math.cos((28.5 * Math.PI) / 180) };
   const rho = (h: number) => atmosphere(Math.max(0, h)).densityKgM3;
   let armsRetract = 0;
@@ -319,7 +327,7 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
    * mundo, e a peça passa a ser filha dele (setParent preserva a transformação global). A física começa
    * com a posição e a velocidade do veículo neste quadro, mais a velocidade relativa `push` do mecanismo.
    */
-  const detach = (node: TransformNode, push: Vector3, spin: number, drag: number, axis = Axis.Z) => {
+  const detach = (node: TransformNode, push: Vector3, spin: number, drag: number, axis = Axis.Z, stageMass?: number) => {
     worldRoot.computeWorldMatrix(true);
     node.computeWorldMatrix(true);
     const meshes = node.getChildMeshes();
@@ -332,7 +340,26 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
     pivot.position.copyFrom(center).addInPlace(origin);
     pivot.computeWorldMatrix(true);
     node.setParent(pivot);
-    falling.push({ node: pivot, body: separate(pivot.position, padVel, push, drag), spin, axis, fresh: true });
+    let stage: Falling['stage'];
+    if (stageMass && meshes.length) {
+      const local = Matrix.Invert(node.computeWorldMatrix(true));
+      const lower = new Vector3(Infinity, Infinity, Infinity);
+      const upper = new Vector3(-Infinity, -Infinity, -Infinity);
+      for (const mesh of meshes) {
+        mesh.computeWorldMatrix(true);
+        for (const world of mesh.getBoundingInfo().boundingBox.vectorsWorld) {
+          const vertex = Vector3.TransformCoordinates(world, local);
+          lower.minimizeInPlace(vertex);
+          upper.maximizeInPlace(vertex);
+        }
+      }
+      const bounds = upper.subtract(lower);
+      const diameter = Math.max(bounds.x, bounds.z);
+      const length = bounds.y;
+      const coat = createAirSheath(scene, node, lower.add(upper).scale(0.5), diameter, length, G_LOCAL);
+      stage = { mass: stageMass, diameter, length, attitude: node, coat };
+    }
+    falling.push({ node: pivot, body: separate(pivot.position, padVel, push, drag), spin, axis, fresh: true, stage });
   };
   /** Unidades separáveis de um grupo de estágio: cada propulsor lateral sai sozinho; o núcleo sai inteiro. */
   const unitsOf = (groupIndex: number): TransformNode[] => rocket.units[groupIndex] ?? [];
@@ -478,16 +505,17 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         if (separated < rocket.groups.length - 1) {
           const units = unitsOf(separated);
           const lateral = new Vector3(Math.cos(tilt), -Math.sin(tilt), 0);
+          const dryMass = (vehicle.stages[separated]?.dryMassKg ?? 0) / Math.max(1, units.length);
           units.forEach((u, k) => {
             if (units.length > 1) {
               // Propulsores laterais: empurrados para fora (radialmente) pelos mecanismos de separação,
               // girando para longe do núcleo
               const out = rocket.unitOffsets.get(u) ?? new Vector3(k % 2 ? -1 : 1, 0, 0);
               const radial = lateral.scale(out.x).add(new Vector3(0, 0, out.z)).normalize();
-              detach(u, radial.scale(1.5).add(axisDir.scale(-0.5)), 0.05, 3e-4, Vector3.Cross(axisDir, radial).normalize());
+              detach(u, radial.scale(1.5).add(axisDir.scale(-0.5)), 0.05, 3e-4, Vector3.Cross(axisDir, radial).normalize(), dryMass);
             } else {
               // Estágio inteiro: molas/retrofoguetes dão ~1 m/s para trás pelo eixo
-              detach(u, axisDir.scale(-1).add(new Vector3(0, 0, separated % 2 ? 0.15 : -0.15)), (separated % 2 ? 1 : -1) * 0.02, 2e-4);
+              detach(u, axisDir.scale(-1).add(new Vector3(0, 0, separated % 2 ? 0.15 : -0.15)), (separated % 2 ? 1 : -1) * 0.02, 2e-4, Axis.Z, dryMass);
             }
           });
         }
@@ -507,13 +535,27 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         // diante ela é integrada com o mesmo passo de tempo simulado do veículo
         if (fl.fresh) { fl.fresh = false; continue; }
         if (simDt <= 0) continue;
-        stepDetached(frame, fl.body, simDt, rho);
+        const { v } = fl.body;
+        const speed = Math.hypot(v.x, v.y, v.z);
+        if (fl.stage && speed > 0) {
+          Vector3.TransformNormalToRef(Axis.Y, fl.stage.attitude.computeWorldMatrix(true), stageAxis);
+          const alignment = Math.abs(stageAxis.x * v.x + stageAxis.y * v.y + stageAxis.z * v.z) / speed;
+          fl.body.drag = detachedDragFactor(fl.stage.mass, fl.stage.diameter, fl.stage.length, alignment);
+        }
+        const height = stepDetached(frame, fl.body, simDt, rho);
+        if (fl.stage) {
+          const { p, v } = fl.body;
+          const descending = p.x * v.x + (p.y + frame.radius) * v.y + p.z * v.z < 0;
+          fl.stage.coat(height, Math.hypot(v.x, v.y, v.z), descending);
+        }
         fl.node.position.set(fl.body.p.x, fl.body.p.y, fl.body.p.z);
         fl.node.rotate(fl.axis, fl.spin * simDt, Space.LOCAL);
         if (fl.body.landed || Vector3.Distance(fl.node.position, padPos) > 600000) fl.node.setEnabled(false);
       }
 
       // Pluma: empuxo e pressão ambiente vindos da simulação
+      const visualAlt = coast === 'none' ? alt : Math.max(0, Math.hypot(padPos.x, padPos.y + frame.radius, padPos.z) - frame.radius);
+      ascentSheath(visualAlt, Math.hypot(padVel.x, padVel.y, padVel.z), coast === 'ballistic' && padVel.y < 0);
       const atm = atmosphere(alt);
       const pressureRatio = atm.pressurePa / 101325;
       const activeGroups = groupForStage(tel.stageIndex);

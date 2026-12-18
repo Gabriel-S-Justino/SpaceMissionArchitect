@@ -100,3 +100,9 @@ Uma peça solta começa **exatamente** no estado do veículo no instante da sepa
 ## Validação analítica
 
 Os cenários de referência, condições comparáveis e resultados desta rodada estão em [Validação científica](scientific-validation.md).
+
+## Resistência atmosférica exibida no lançamento
+
+A telemetria mostra o arrasto estimado a partir de `D = q · Cd · A`, com `q = ρ · v² / 2`. A densidade vem da atmosfera padrão já usada na simulação e a velocidade é medida em relação ao ar. Para estágios separados, a área projetada varia entre frente e lateral conforme a atitude. A massa seca e a geometria aproximada determinam a desaceleração, sem aplicar forças fictícias a partir do efeito visual. [Equação de arrasto da NASA](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/) · [U.S. Standard Atmosphere, 1976](https://ntrs.nasa.gov/citations/19770009539)
+
+O contorno azulado representa compressão próxima de Mach 1. Nos estágios descendentes, o brilho aumenta com um indicador que combina pressão dinâmica e velocidade. Trata-se de uma visualização didática que desaparece em ar rarefeito. O brilho não estima temperaturas, ablação ou integridade estrutural. [NASA Glenn sobre o número de Mach](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/mach-number/)

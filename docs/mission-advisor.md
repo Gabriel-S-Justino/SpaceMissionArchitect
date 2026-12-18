@@ -1,5 +1,5 @@
-# Mission Advisor
+# Lia, auxiliar da missão
 
-O assistente lê a campanha para priorizar perguntas sobre massa, potência, propelente, fase orbital, ciência e transmissão de dados. A seleção de perguntas é determinística, consulta o histórico da etapa e aplica intervalos de 35 s para novato e 90 s para intermediário. A frequência reduzida dobra esses intervalos. O avançado permite perguntas sob demanda. A plataforma de lançamento suprime o painel, e o voo permite abertura manual.
+Lia apresenta uma orientação automática sobre a etapa atual, a missão e a configuração da sonda. As mensagens explicam a relação entre os dados que o jogador já vê, como massa úmida, energia, trajetória, Δv e capacidade do enlace.
 
-Preferências e os 40 registros mais recentes são armazenados localmente. O painel tem controles para frequência, nível, nova pergunta, histórico, minimizar e fechar. A validação normal continua na interface, com suas regras originais.
+A faixa de orientação ocupa espaço próprio acima da área de trabalho. Sua mensagem é anunciada de forma não intrusiva por leitores de tela. A escolha de missão e o nível de assistência continuam na tela de seleção da campanha.

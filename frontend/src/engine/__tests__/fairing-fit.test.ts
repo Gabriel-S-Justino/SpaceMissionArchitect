@@ -1,14 +1,14 @@
 import { NullEngine, Scene, StandardMaterial, Vector3 } from '@babylonjs/core';
 import { describe, expect, it } from 'vitest';
 import type { MissionId } from '../../types/catalog';
-import { getVehicle } from '../catalog';
+import { components, getVehicle } from '../catalog';
 import { ProbeModel } from '../entities/probeModel';
 import { buildRocket, fitPayload } from '../entities/rocketModel';
 import type { MaterialLibrary } from '../entities/materials';
 import { referenceConfig } from '../rules/presets';
 
 const MISSIONS: MissionId[] = ['leo-climate', 'lunar-he3', 'jupiter-system'];
-const VEHICLES = ['falcon-9', 'falcon-heavy', 'soyuz', 'new-glenn', 'sls'];
+const VEHICLES = ['falcon-9', 'falcon-heavy', 'soyuz', 'new-glenn', 'sls', 'starship'];
 /** Folga mínima entre a sonda e a parede interna da coifa (m), como a envoltória dinâmica das coifas reais. */
 const MARGIN = 0.15;
 
@@ -30,18 +30,9 @@ function worstExcess(vehicleId: string, missionId: MissionId) {
   probe.rebuild(referenceConfig(missionId).installed);
   probe.setDeployment(0);
   const scale = fitPayload(rocket, probe.root);
-  // Envoltória medida nas próprias malhas da coifa (raio por altura)
-  const shell = rocket.fairing!.getChildMeshes().filter((m) => m.name.startsWith('fairing-'));
-  let base = Infinity, top = -Infinity, radius = 0;
-  for (const m of shell) {
-    m.computeWorldMatrix(true);
-    const bb = m.getBoundingInfo().boundingBox;
-    base = Math.min(base, bb.minimumWorld.y);
-    top = Math.max(top, bb.maximumWorld.y);
-    radius = Math.max(radius, bb.maximumWorld.x);
-  }
-  const cyl = base + (top - base) * 0.45;
-  const inner = (y: number) => (y < cyl ? radius : radius + (0.3 - radius) * ((y - cyl) / (top - cyl))) - 0.08 - MARGIN;
+  const { baseY: base, len, dia, straightFraction, tipRadius } = rocket.fairingEnvelope!;
+  const radius = dia / 2, top = base + len, cyl = base + len * straightFraction;
+  const inner = (y: number) => (y < cyl ? radius : radius + (tipRadius - radius) * ((y - cyl) / (top - cyl))) - 0.08 - MARGIN;
   let worst = { name: '', excess: -Infinity, below: Infinity };
   for (const m of probe.root.getChildMeshes()) {
     if (!m.isVisible || !m.isEnabled()) continue;
@@ -80,6 +71,57 @@ describe('sonda recolhida cabe na coifa do lançador', () => {
     probe.rebuild(referenceConfig(mission).installed);
     expect(probe.root.getChildMeshes().some(mesh => mesh.name.endsWith(profile + '-body'))).toBe(true);
     expect(probe.root.getChildTransformNodes(false, node => /-wing\d+$/.test(node.name))).toHaveLength(wings);
+    scene.dispose();
+  });
+
+  it.each([
+    ['falcon-9', 70, [9, 1]], ['falcon-heavy', 70, [9, 1, 9, 9]], ['starship', 121, [33, 6]],
+    ['soyuz', 46.2, [8, 4, 6, 6, 6, 6]], ['new-glenn', 98, [7, 2]], ['sls', 98, [4, 1, 1, 1]],
+  ] as const)('preserva altura e bocais de %s', (vehicle, height, counts) => {
+    const { scene, mats } = setup();
+    const rocket = buildRocket(scene, mats, getVehicle(vehicle));
+    expect(rocket.height).toBeCloseTo(height, 2);
+    expect(rocket.enginePoints.map(point => point.node.getChildMeshes().filter(mesh => mesh.name.startsWith('bell-')).length))
+      .toEqual([...counts]);
+    if (vehicle === 'falcon-heavy') expect(rocket.diameter).toBeCloseTo(12.2, 2);
+    scene.dispose();
+  });
+
+  it.each(MISSIONS)('instala, identifica e remove todo o catálogo em %s', mission => {
+    const { scene, mats } = setup();
+    const probe = new ProbeModel(scene, mats, undefined, mission);
+    for (const bus of components.components.filter(spec => spec.mount === 'bus')) {
+      const parts = components.components.filter(spec => spec.mount !== 'bus').flatMap(spec =>
+        Array.from({ length: spec.maxInstances }, (_, index) => ({ instanceId: `${spec.id}-${index}`, componentId: spec.id })));
+      const installed = [{ instanceId: 'bus', componentId: bus.id }, ...parts];
+      probe.rebuild(installed);
+      expect(probe.partNodes).toHaveLength(installed.length);
+      const layout = probe.layout(installed);
+      for (const inst of installed) {
+        const part = probe.getPart(inst.instanceId)!;
+        expect(part.node.getChildMeshes().some(mesh => mesh.metadata?.instanceId === inst.instanceId)).toBe(true);
+        const cell = layout.get(inst.instanceId)?.cell;
+        if (cell) for (const axis of ['x', 'y', 'z'] as const) {
+          expect(2 * part.extent[axis] * part.node.scaling.x, `${inst.instanceId} no eixo ${axis}`).toBeLessThanOrEqual(cell[axis] + 1e-8);
+        }
+      }
+      for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+        probe.setDeployment(fraction);
+        const firstWings = probe.root.getChildTransformNodes(false, node => node.name.endsWith('-wing1'));
+        const bounds = firstWings.map(wing => {
+          const points = wing.getChildMeshes().flatMap(mesh => {
+            mesh.computeWorldMatrix(true);
+            return mesh.getBoundingInfo().boundingBox.vectorsWorld.map(v => v.z);
+          });
+          return [Math.min(...points), Math.max(...points)] as const;
+        }).sort((a, b) => a[0] - b[0]);
+        expect(bounds).toHaveLength(3);
+        bounds.slice(1).forEach(([min], index) => expect(min).toBeGreaterThan(bounds[index]![1]));
+      }
+      for (const part of parts.slice().reverse()) probe.remove(part.instanceId);
+      expect(probe.partNodes.map(part => part.instanceId)).toEqual(['bus']);
+      expect(probe.hasDeployables).toBe(false);
+    }
     scene.dispose();
   });
 

@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createCrewBehavior } from '../entities/crewBehavior';
 import { beltPosition, sampleBelt } from '../scenes/asteroidBelt';
 import { AU } from '../orbital-mechanics/orbits';
-import { nextQuestion } from '../../features/advisor/advisorRules';
+import { missionAdvice } from '../../features/advisor/advisorRules';
 import { findVehicle, getMission } from '../catalog';
 import { defaultPlan } from '../rules/mission-profile';
 import { referenceConfig } from '../rules/presets';
 import { validateMission } from '../rules/validation';
 import { LaunchController } from '../simulation/launchController';
+import { atmosphericAppearance, detachedDragFactor, dynamicPressure } from '../atmosphere/aerodynamics';
 
 describe('integração da evolução do simulador', () => {
   it('propaga uma população reproduzível no cinturão principal', () => {
@@ -45,15 +46,26 @@ describe('integração da evolução do simulador', () => {
     expect(operator.update(0.1, false, true)).toBe('console');
   });
 
-  it('o consultor prioriza contexto, limita frequência e permite modo manual', () => {
-    const first = nextQuestion(['power', 'science'], 'iniciante', 'normal', [], 'hangar', 1000, false)!;
-    expect(first.id).toBe('power-0');
-    const history = [first];
-    expect(nextQuestion(['power'], 'iniciante', 'normal', history, 'hangar', 35000, false)).toBeNull();
-    expect(nextQuestion(['power'], 'iniciante', 'normal', history, 'hangar', 36000, false)?.id).toBe('power-1');
-    expect(nextQuestion(['power'], 'avancado', 'normal', history, 'hangar', 100000, false)).toBeNull();
-    expect(nextQuestion(['power'], 'avancado', 'normal', history, 'hangar', 1000, true)?.id).toBe('power-1');
-    expect(nextQuestion(['power'], 'iniciante', 'normal', [], 'launch-pad', 0, true)).toBeNull();
+  it('a Lia informa automaticamente e contextualiza a trajetória de cada missão', () => {
+    const missions = ['leo-climate', 'lunar-he3', 'jupiter-system'] as const;
+    const messages = missions.map(id => {
+      const config = referenceConfig(id);
+      const plan = defaultPlan(getMission(id));
+      expect(missionAdvice('mission-select', id, config, null, plan)).toBeNull();
+      expect(missionAdvice('launch-pad', id, config, null, plan)).toMatch(/pressão dinâmica/i);
+      return missionAdvice('flight', id, config, null, plan);
+    });
+    expect(new Set(messages).size).toBe(3);
+  });
+
+  it('reduz a assinatura atmosférica com a altitude e a pressão', () => {
+    expect(dynamicPressure(1.225, 100)).toBeCloseTo(6125);
+    expect(atmosphericAppearance(8000, 310, false).compression).toBeGreaterThan(0.2);
+    expect(atmosphericAppearance(80000, 310, false).compression).toBeLessThan(0.01);
+    expect(atmosphericAppearance(36000, 2400, true).heating).toBeGreaterThan(0.1);
+    expect(atmosphericAppearance(36000, 2400, false).heating).toBe(0);
+    expect(atmosphericAppearance(180000, 2400, true).heating).toBeLessThan(0.001);
+    expect(detachedDragFactor(22000, 3.66, 41, 0)).toBeGreaterThan(detachedDragFactor(22000, 3.66, 41, 1));
   });
 
   it.each([[30, 1], [60, 5], [144, 20]])('registra ignição e falha uma vez a %i FPS e %i×', (fps, warp) => {

@@ -249,14 +249,22 @@ try {
       await page.getByTestId('to-science').click();
     });
     await step('checkpoints científicos', async () => {
-      for (let i = 0; i < 10; i++) {
-        await answer();
-        const b = page.locator('[data-testid^="cp-"]').first();
-        if (!(await b.isVisible().catch(() => false))) break;
-        await b.click();
-        await page.waitForTimeout(200);
+      // Uma observação pode abrir uma ou mais anomalias sucessivas. Aguarda a próxima ação habilitada.
+      let completed = false;
+      for (let i = 0; i < 32; i++) {
+        const next = await page.waitForFunction(() => {
+          const response = document.querySelector('button[data-testid^="resp-"]:enabled');
+          if (response) return response.getAttribute('data-testid');
+          const checkpoints = Array.from(document.querySelectorAll('button[data-testid^="cp-"]'));
+          if (!checkpoints.length) return 'complete';
+          return checkpoints.find(button => !button.disabled)?.getAttribute('data-testid') ?? null;
+        });
+        const id = await next.jsonValue();
+        await next.dispose();
+        if (id === 'complete') { completed = true; break; }
+        await page.getByTestId(id).click();
       }
-      await answer();
+      if (!completed) throw new Error('limite de ações científicas excedido');
       await shot('10-ciencia');
       await page.getByTestId('finish-mission').click();
     });

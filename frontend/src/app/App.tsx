@@ -51,7 +51,6 @@ function TopBar() {
         })}
       </nav>
       <div className="sync" title={backend.lastSync ?? ''}><span className={`dot ${backend.online ? 'on' : ''}`} />{backend.message}</div>
-      <MissionAdvisor />
     </header>
   );
 }
@@ -77,6 +76,7 @@ export function App() {
   const gpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<EngineStatus>(sceneManager.status);
+  const stage = useCampaign(s => s.campaign?.stage ?? 'identification');
   const notice = useCampaign((s) => s.notice);
   const dismiss = useCampaign((s) => s.dismissNotice);
   useEffect(() => {
@@ -93,9 +93,11 @@ export function App() {
     <ErrorBoundary>
       <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
       <canvas ref={gpuCanvasRef} className="render-canvas" style={{ visibility: "hidden" }} aria-hidden="true" />
-      {status.loading && <div className="loading-bar" role="progressbar" aria-label="Carregando cena" />}
+      <div className="scene-transition" data-loading={status.loading} aria-hidden="true" />
+      {status.loading && <div className="loading-bar" role="progressbar" aria-label={`Preparando ${STAGE_LABEL[stage]}`} />}
       <div className="app-shell">
         <TopBar />
+        <MissionAdvisor />
         <main className="workspace">
           {notice && <div className="panel notice" role="alert"><span>{notice}</span><button className="btn small" onClick={dismiss}>OK</button></div>}
           <Screen />

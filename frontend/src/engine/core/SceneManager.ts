@@ -101,7 +101,7 @@ class SceneManagerImpl {
       last = now;
       const ctrl = this.current;
       if (!ctrl || this.status.contextLost) return;
-      ctrl.update?.(Math.min(0.1, elapsed));
+      if (!this.status.loading) ctrl.update?.(Math.min(0.1, elapsed));
       ctrl.scene.render();
       this.monitorPerformance(Math.min(1, elapsed));
     });
@@ -135,40 +135,53 @@ class SceneManagerImpl {
       this.pending?.resolve(null);
       return new Promise<T | null>((resolve) => { this.pending = { key, factory, resolve: resolve as (c: SceneController | null) => void }; });
     }
-    if (this.currentKey === key && this.current) return this.current as T;
+    if (this.currentKey === key && this.current) {
+      if (this.status.loading) {
+        this.loadToken++;
+        this.setStatus({ loading: false });
+      }
+      return this.current as T;
+    }
     const token = ++this.loadToken;
+    const duration = this.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 240 : 0;
+    const revealAt = performance.now() + duration;
     this.setStatus({ loading: true });
-    const previous = this.current;
-    this.current = null;
-    this.currentKey = key;
-    previous?.dispose();
+    let incoming: T | undefined;
+    let readyTimer = 0;
     try {
-      const ctrl = await factory(this.engine);
-      if (token !== this.loadToken) {
-        ctrl.dispose();
-        return null;
-      }
-      ctrl.setQuality?.(this.status.quality);
-      // Uma textura ou shader que nunca fica pronto não pode travar a tela: após o limite a cena é exibida
-      // mesmo assim (os recursos pendentes aparecem quando terminarem)
-      let readyTimer = 0;
+      incoming = await factory(this.engine);
+      if (token !== this.loadToken) return null;
+      const scene = incoming.scene;
       await Promise.race([
-        ctrl.scene.whenReadyAsync(),
-        new Promise<void>((resolve) => { readyTimer = window.setTimeout(() => {
-          const pending = ctrl.scene.meshes.filter((m) => m.isEnabled() && !m.isReady(true)).map((m) => `${m.name}${m.material ? ` (${m.material.name})` : ''}`);
-          console.warn(`cena "${key}" exibida com recursos pendentes: ${pending.slice(0, 12).join(', ') || 'texturas/pós-processamento'}`);
-          resolve();
-        }, 20000); }),
+        scene.whenReadyAsync(),
+        new Promise<void>(resolve => {
+          readyTimer = window.setTimeout(() => {
+            console.warn(`Cena ${key} exibida com recursos pendentes.`);
+            resolve();
+          }, 20000);
+        }),
       ]);
-      window.clearTimeout(readyTimer);
-      if (token !== this.loadToken) {
-        ctrl.dispose();
-        return null;
+      const remaining = revealAt - performance.now();
+      if (remaining > 0 && token === this.loadToken) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
       }
-      this.current = ctrl;
-      return ctrl;
+      if (token !== this.loadToken) return null;
+      incoming.setQuality?.(this.status.quality);
+      const previous = this.current;
+      const ready = incoming;
+      this.current = ready;
+      this.currentKey = key;
+      incoming = undefined;
+      previous?.dispose();
+      return ready;
+    } catch (error) {
+      if (token === this.loadToken) throw error;
+      return null;
     } finally {
-      if (token === this.loadToken) this.setStatus({ loading: false });
+      window.clearTimeout(readyTimer);
+      try { incoming?.dispose(); } finally {
+        if (token === this.loadToken) this.setStatus({ loading: false });
+      }
     }
   }
 

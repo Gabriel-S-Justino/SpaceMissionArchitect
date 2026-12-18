@@ -55,7 +55,7 @@ export function HangarScreen() {
     ctrl?.showReference(campaign.missionId!);
     if (ctrl && navigator.webdriver) (globalThis as Record<string, unknown>).__probeHangar = ctrl;
   }, [ctrl, campaign.missionId]);
-  useEffect(() => { ctrl?.highlight(selectedId); }, [ctrl, selectedId]);
+  useEffect(() => { ctrl?.highlight(selectedId, selectedInstance); }, [ctrl, selectedId, selectedInstance]);
   useEffect(() => { ctrl?.onPick((componentId, instanceId) => { setSelectedId(componentId); setSelectedInstance(instanceId); }); }, [ctrl]);
   useEffect(() => {
     if (!ctrl) return;
@@ -84,6 +84,7 @@ export function HangarScreen() {
 
   const selected: ComponentSpec | null = selectedId ? getComponent(selectedId) : null;
   const installedOfSelected = selected ? campaign.spacecraft.installed.filter((i) => i.componentId === selected.id) : [];
+  const removable = selectedInstance ? installedOfSelected.find(i => i.instanceId === selectedInstance) : installedOfSelected.at(-1);
   const installCheck = selected ? canInstall(campaign.spacecraft, selected.id) : null;
   const budget = validation?.context.budget;
   const refVehicle = REFERENCE_ARCHITECTURES[mission.id].vehicleId;
@@ -170,7 +171,7 @@ export function HangarScreen() {
               <SourceRef id="doc-componentes" />
               <div className="row" style={{ marginTop: 10 }}>
                 <button className="btn primary" disabled={!installCheck?.ok} title={installCheck?.reason} onClick={() => { if (install(selected.id).ok) setView('overview'); }} data-testid="install-btn">Instalar</button>
-                {installedOfSelected.length > 0 && <button className="btn danger" onClick={() => remove((installedOfSelected.find(i => i.instanceId === selectedInstance) ?? installedOfSelected.at(-1)!).instanceId)} data-testid="remove-btn">Remover</button>}
+                {removable && <button className="btn danger" onClick={() => { if (remove(removable.instanceId).ok) setSelectedId(null); }} data-testid="remove-btn">Remover</button>}
                 <button className="btn small" onClick={() => setSelectedId(null)}>Fechar</button>
               </div>
               {installCheck && !installCheck.ok && <p className="small" style={{ color: 'var(--amber)' }}>{installCheck.reason}</p>}

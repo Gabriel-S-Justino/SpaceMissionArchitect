@@ -104,6 +104,7 @@ export function LaunchScreen() {
             <dt>Alcance horizontal</dt><dd>{(tel.downrangeM / 1000).toFixed(1)} km</dd>
             <dt>Aceleração</dt><dd>{tel.accelerationG.toFixed(2)} g</dd>
             <dt>Pressão dinâmica</dt><dd>{(tel.dynamicPressurePa / 1000).toFixed(1)} kPa</dd>
+            <dt>Arrasto estimado</dt><dd>{(tel.dragForceN / 1000).toFixed(1)} kN</dd>
             <dt>Arfagem</dt><dd>{tel.pitchDeg.toFixed(1)}°</dd>
             <dt>Massa</dt><dd>{fmtKg(tel.massKg)}</dd>
             <dt>Propelente</dt><dd>{fmtKg(tel.propellantKg)}</dd>

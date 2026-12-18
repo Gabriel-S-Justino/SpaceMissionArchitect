@@ -29,21 +29,13 @@ try {
   await page.getByTestId('mission-jupiter-system').click();
   await page.getByTestId('assist-avancado').click();
   await page.getByTestId('confirm-mission').click();
-  const advisor = page.getByRole('button', { name: 'Mission Advisor' });
-  assert.equal(await advisor.getAttribute('aria-expanded'), 'false');
-  await advisor.click();
-  await page.waitForFunction(() => document.querySelector('.advisor-speaker img')?.naturalWidth > 0);
-  for (const [level, label] of [['avancado', 'Avançado'], ['intermediario', 'Intermediário'], ['iniciante', 'Novato']]) {
-    const selector = page.locator('.advisor-panel select').first();
-    await selector.selectOption({ label });
-    assert.equal(await selector.inputValue(), level);
-    await page.getByRole('button', { name: 'Nova pergunta' }).click();
-    assert.match(await page.locator('.advisor-panel p').innerText(), /\?$/);
-  }
-  await page.getByRole('button', { name: 'Histórico' }).click();
-  assert.ok(await page.locator('.advisor-history li').count() > 1);
+  const advisor = page.getByRole('complementary', { name: 'Orientação da Lia' });
+  await advisor.waitFor();
+  await page.waitForFunction(() => document.querySelector('.advisor img')?.naturalWidth > 0);
+  assert.match(await advisor.locator('p').innerText(), /barramento/i);
+  assert.equal(await advisor.getByRole('button').count(), 0);
+  assert.equal(await advisor.getByRole('combobox').count(), 0);
   await shot('mission-advisor');
-  await page.getByRole('button', { name: 'Fechar', exact: true }).click();
   await page.waitForFunction(() => globalThis.__sceneManager?.key === 'probe-hangar-jupiter-system' && globalThis.__sceneManager?.controller?.scene.isReady());
   await page.waitForFunction(() => globalThis.__probeHangar?.referenceInfo().loaded);
   await page.waitForFunction(() => globalThis.__probeHangar?.scene.transformNodes
@@ -65,7 +57,7 @@ try {
     await shot('lancador-' + id);
   }
   assert.deepEqual(errors, []);
-  console.log('WebGL 2, rolagem, Lia nos três níveis, 11 NPCs articulados, Juno e seis lançadores: OK.');
+  console.log('WebGL 2, rolagem, Lia informativa, 11 NPCs articulados, Juno e seis lançadores: OK.');
 } finally {
   await browser.close();
 }

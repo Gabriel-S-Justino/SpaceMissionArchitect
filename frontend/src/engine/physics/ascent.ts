@@ -4,6 +4,7 @@
  * pressão dinâmica, perfil de atitude (giro gravitacional + guiamento em malha fechada) e separação de estágios.
  * Passo de tempo fixo, independente da renderização.
  */
+import { dynamicPressure } from '../atmosphere/aerodynamics';
 import type { LaunchVehicle, StageSpec } from '../../types/catalog';
 import { atmosphere } from '../atmosphere/us76';
 import { BODIES, circularVelocity, elementsFromState } from '../orbital-mechanics/orbits';
@@ -27,6 +28,7 @@ export interface AscentTelemetry {
   propellantKg: number;
   stagePropFraction: number;
   dynamicPressurePa: number;
+  dragForceN: number;
   temperatureK: number;
   pitchDeg: number;
   stageIndex: number;
@@ -233,7 +235,7 @@ export class AscentSimulator {
     const airVx = this.vx + this.padRate * this.y;
     const airVy = this.vy - this.padRate * this.x;
     const airSpeed = Math.hypot(airVx, airVy);
-    const q = 0.5 * atm.densityKgM3 * airSpeed * airSpeed;
+    const q = dynamicPressure(atm.densityKgM3, airSpeed);
 
     const coasting = this.t < this.coastUntil;
     const { thrust, mdot } = coasting ? { thrust: 0, mdot: 0 } : this.computeThrust(atm.pressurePa);
@@ -271,8 +273,7 @@ export class AscentSimulator {
     this.pitchNow = (pitch * 180) / Math.PI;
     const tx = Math.sin(pitch) * ux - Math.cos(pitch) * uy;
     const ty = Math.sin(pitch) * uy + Math.cos(pitch) * ux;
-    const area = Math.PI * (Math.min(this.opts.vehicle.diameterM, 12) / 2) ** 2;
-    const dragAcc = airSpeed > 0 ? (q * this.opts.dragCoefficient * area) / mass : 0;
+    const dragAcc = q * this.opts.dragCoefficient * this.dragAreaM2 / mass;
 
     const deriv = (px: number, py: number, pvx: number, pvy: number) => {
       const rr = Math.hypot(px, py);
@@ -311,6 +312,10 @@ export class AscentSimulator {
     this.handleStaging();
     this.checkTermination(alt);
     return this.telemetry();
+  }
+
+  private get dragAreaM2(): number {
+    return Math.PI * (Math.min(this.opts.vehicle.diameterM, 12) / 2) ** 2;
   }
 
   private consume(dm: number): void {
@@ -429,7 +434,8 @@ export class AscentSimulator {
       massKg: this.mass,
       propellantKg: this.totalPropellant,
       stagePropFraction: cur ? cur.prop / cur.spec.propMassKg : 0,
-      dynamicPressurePa: 0.5 * atm.densityKgM3 * airSpeed * airSpeed,
+      dynamicPressurePa: dynamicPressure(atm.densityKgM3, airSpeed),
+      dragForceN: dynamicPressure(atm.densityKgM3, airSpeed) * this.opts.dragCoefficient * this.dragAreaM2,
       // Temperatura de estagnação aproximada (T + v²/2cp), limitada ao regime atmosférico
       temperatureK: atm.temperatureK + (alt < 120000 ? (airSpeed * airSpeed) / (2 * 1004.5) : 0),
       pitchDeg: this.pitchNow,

@@ -21,12 +21,15 @@ export interface PartNode {
   mount: Vector3;
   /** Direção normal da face de montagem (para aproximação do braço). */
   normal: Vector3;
+  extent: Vector3;
 }
+
+interface MountPoint { mount: Vector3; normal: Vector3; cell?: Vector3 }
 
 const DEFAULT_BUS: [number, number, number] = [1.6, 1.6, 2.0];
 
 /** Asa de painel solar: cadeia de dobradiças (0 = raiz do braço, 1..n = painéis). */
-interface SolarWing { side: number; hinges: TransformNode[] }
+interface SolarWing { side: number; hinges: TransformNode[]; node: TransformNode; width: number; azimuth: number }
 
 /** Espaço entre camadas da sanfona recolhida (m). */
 const STOW_GAP = 0.07;
@@ -100,39 +103,86 @@ export class ProbeModel {
     }
   }
 
-  /** Calcula a posição de montagem de cada componente instalado (determinística). */
-  layout(installed: InstalledComponent[]): Map<string, { mount: Vector3; normal: Vector3 }> {
-    const busSpec = installed.map((i) => getComponent(i.componentId)).find((c) => c.mount === 'bus');
-    const [w, d, h] = this.envelope(busSpec?.dimensionsM ?? DEFAULT_BUS);
-    const out = new Map<string, { mount: Vector3; normal: Vector3 }>();
-    const counters: Record<string, number> = {};
-    const next = (k: string) => (counters[k] = (counters[k] ?? -1) + 1);
-    const grid = (i: number, cols: number, spanA: number, spanB: number) => {
-      const col = i % cols, row = Math.floor(i / cols);
-      return [(-0.5 + (col + 0.5) / cols) * spanA, (0.5 - (row + 0.5) / 3) * spanB] as const;
+  /** Reserva células independentes nas superfícies disponíveis das três famílias de barramento. */
+  layout(installed: InstalledComponent[]): Map<string, MountPoint> {
+    const specs = installed.map(inst => ({ inst, spec: getComponent(inst.componentId) }));
+    const bus = specs.find(({ spec }) => spec.mount === 'bus')?.spec;
+    const [w, d, h] = this.envelope(bus?.dimensionsM ?? DEFAULT_BUS);
+    const bodyHeight = this.mission === 'lunar-he3' ? h * 0.73 : h;
+    const flatWidth = w * (this.mission === 'jupiter-system' ? 0.49 : 0.66);
+    const out = new Map<string, MountPoint>();
+    const byMount = (mount: ComponentSpec['mount']) => specs.filter(({ spec }) => spec.mount === mount);
+    const grid = (items: typeof specs, width: number, height: number, place: (x: number, y: number, dx: number, dy: number) => MountPoint) => {
+      if (!items.length) return;
+      const columns = Math.ceil(Math.sqrt(items.length * width / height));
+      const rows = Math.ceil(items.length / columns);
+      const dx = width / columns, dy = height / rows;
+      items.forEach(({ inst }, i) => {
+        const columnsInRow = Math.min(columns, items.length - Math.floor(i / columns) * columns);
+        const x = (i % columns - (columnsInRow - 1) / 2) * dx;
+        const y = (Math.floor(i / columns) - (rows - 1) / 2) * dy;
+        out.set(inst.instanceId, place(x, y, dx * 0.92, dy * 0.92));
+      });
     };
-    for (const inst of installed) {
-      const c = getComponent(inst.componentId);
-      let mount = new Vector3(0, h / 2, 0);
-      let normal = new Vector3(0, 1, 0);
-      switch (c.mount) {
-        case 'bus': mount = Vector3.Zero(); break;
-        case 'nadir': { const [a, b] = grid(next('nadir'), 3, w * (this.mission === 'jupiter-system' ? 0.53 : 0.9), h * 0.9); mount = new Vector3(a, h / 2 + b, d / 2); normal = new Vector3(0, 0, 1); break; }
-        case 'internal': { const [a, b] = grid(next('internal'), 3, w * (this.mission === 'jupiter-system' ? 0.53 : 0.9), h * 0.9); mount = new Vector3(a, h / 2 + b, -d / 2); normal = new Vector3(0, 0, -1); break; }
-        case 'side-panel': { const i = next('side'); const side = i % 2 === 0 ? 1 : -1; mount = new Vector3(side * w / 2, h * 0.28, 0); normal = new Vector3(side, 0, 0); break; }
-        case 'wing': { mount = new Vector3(w / 2, h * 0.72, 0); normal = new Vector3(1, 0, 0); break; }
-        case 'top': { const i = next('top'); const ang = (i / 5) * Math.PI * 2 + 0.6; mount = new Vector3(Math.cos(ang) * w * 0.36, h, Math.sin(ang) * d * 0.36); break; }
-        case 'dish': mount = new Vector3(0, h + 0.15, 0); break;
-        case 'vault': mount = new Vector3(0, h, 0); break;
-        case 'boom': { const i = next('boom'); const side = i % 2 === 0 ? -1 : 1; mount = new Vector3(side * w * 0.45, h * 0.9, -d * 0.45); normal = new Vector3(side, 0.3, -1).normalize(); break; }
-        case 'bottom': { const i = next('bottom'); mount = i === 0 ? new Vector3(0, 0, 0) : new Vector3((i % 2 ? 1 : -1) * w * 0.35, 0.05, (i > 2 ? 1 : -1) * d * 0.35); normal = new Vector3(0, -1, 0); break; }
-        case 'skin': case 'none': mount = new Vector3(0, h / 2, d / 2); normal = new Vector3(0, 0, 1); break;
-      }
-      out.set(inst.instanceId, { mount, normal });
+    const set = (inst: InstalledComponent, mount: Vector3, normal = Vector3.Up(), cell?: Vector3) => {
+      out.set(inst.instanceId, { mount, normal, cell });
+    };
+    for (const kind of ['nadir', 'internal'] as const) {
+      const sign = kind === 'nadir' ? 1 : -1;
+      grid(byMount(kind), flatWidth, bodyHeight * 0.62, (x, y, dx, dy) => ({
+        mount: new Vector3(x, bodyHeight * 0.53 + y, sign * d / 2), normal: new Vector3(0, 0, sign),
+        cell: new Vector3(dx, dy, Infinity),
+      }));
     }
-    // Antena sobe se houver cofre de radiação
-    const hasVault = installed.some((i) => getComponent(i.componentId).mount === 'vault');
-    if (hasVault) for (const inst of installed) if (getComponent(inst.componentId).mount === 'dish') out.get(inst.instanceId)!.mount.y += 0.9;
+    const specialThrusters = new Set(['hydrazine-thrusters', 'rcs-control-thrusters']);
+    const thrusters = byMount('bottom');
+    const motors = thrusters.filter(({ spec }) => !specialThrusters.has(spec.id));
+    grid(motors, w * 0.78, d * 0.74, (x, z, dx, dz) => ({
+      mount: new Vector3(x, 0, z), normal: Vector3.Down(), cell: new Vector3(dx, Infinity, dz),
+    }));
+    thrusters.filter(({ spec }) => specialThrusters.has(spec.id)).forEach(({ inst }, i) => {
+      set(inst, new Vector3(0, i * 0.22, 0), Vector3.Down());
+    });
+    const vault = byMount('vault');
+    for (const { inst } of vault) set(inst, new Vector3(0, h, 0));
+    const top = byMount('top');
+    if (vault.length) {
+      top.forEach(({ inst }, i) => {
+        const azimuth = 2 * Math.PI * i / top.length + Math.PI / 5;
+        set(inst, new Vector3(w * 0.36 * Math.cos(azimuth), h, d * 0.36 * Math.sin(azimuth)), Vector3.Up(), new Vector3(w * 0.18, Infinity, d * 0.18));
+      });
+    } else {
+      grid(top, w * 0.65, d * 0.65, (x, z, dx, dz) => ({
+        mount: new Vector3(x, h, z), normal: Vector3.Up(), cell: new Vector3(dx, Infinity, dz),
+      }));
+    }
+    const antennas = byMount('dish').sort((a, b) => b.spec.dimensionsM[0] - a.spec.dimensionsM[0]);
+    antennas.forEach(({ inst }, i) => {
+      const pedestalHeight = vault.length ? 0.9 : top.length ? 0.55 : 0;
+      if (i === 0) set(inst, new Vector3(0, h + pedestalHeight, 0));
+      else set(inst, new Vector3(w / 2, bodyHeight * 0.85, -d * 0.2), Vector3.Right());
+    });
+    byMount('side-panel').forEach(({ inst }, i) => {
+      const sign = i % 2 === 0 ? 1 : -1;
+      set(inst, new Vector3(sign * w / 2, bodyHeight * (i < 2 ? 0.26 : 0.62), 0), new Vector3(sign, 0, 0),
+        new Vector3(Infinity, bodyHeight * 0.32, d * 0.52));
+    });
+    let rtg = 0;
+    for (const { inst, spec } of byMount('boom')) {
+      if (spec.id === 'magnetometer-boom') {
+        set(inst, new Vector3(0, bodyHeight * 0.85, -d / 2), new Vector3(0, 0, -1));
+      } else {
+        const sign = rtg % 2 ? -1 : 1;
+        set(inst, new Vector3(sign * w / 2, bodyHeight * 0.4, (rtg < 2 ? 1 : -1) * d * 0.33), new Vector3(sign, 0, 0),
+          new Vector3(Infinity, bodyHeight * 0.52, d * 0.30));
+        rtg++;
+      }
+    }
+    for (const { inst } of byMount('wing')) set(inst, new Vector3(w / 2, bodyHeight * 0.84, 0), Vector3.Right());
+    for (const { inst, spec } of specs) {
+      if (out.has(inst.instanceId)) continue;
+      set(inst, spec.mount === 'bus' ? Vector3.Zero() : new Vector3(0, bodyHeight * 0.7, d / 2), new Vector3(0, 0, 1));
+    }
     return out;
   }
 
@@ -311,7 +361,7 @@ export class ProbeModel {
             prev = hinge;
             prevLen = pw;
           }
-          wings.push({ side, hinges });
+          wings.push({ side, hinges, node: wing, width: width + 0.03, azimuth });
         }
         this.arrays.set(instanceId, wings);
         break;
@@ -396,7 +446,7 @@ export class ProbeModel {
       case 'hydrazine-thrusters': case 'rcs-control-thrusters': {
         // Quatro módulos nos cantos inferiores, cada um com 3 tubeiras em direções diferentes (para baixo e
         // tangenciais), como os 4 módulos de 3 propulsores da Juno; tanque de hidrazina e linhas até os módulos
-        const [w, , d] = this.bus;
+        const [w, d] = this.bus;
         for (let k = 0; k < 4; k++) {
           const sx = k % 2 ? 1 : -1, sz = k > 1 ? 1 : -1;
           const c = new Vector3(sx * (w / 2 + 0.02), 0.12, sz * (d / 2 + 0.02));
@@ -504,7 +554,7 @@ export class ProbeModel {
       case 'mli': case 'thermal-shield': case 'planetary-protection': {
         // Mantas e processos não têm geometria própria: alteram o revestimento do barramento ou exibem um selo.
         if (spec.id === 'planetary-protection') {
-          const plate = box('seal', 0.3, 0.12, 0.01, 'lampEmissive', new Vector3(0.55, -0.6, 0.01));
+          const plate = box('seal', 0.24, 0.1, 0.014, 'lampEmissive', new Vector3(0, 0, 0.01));
           const mat = m.variant('paintedWhite', `${instanceId}-seal`);
           mat.emissiveColor = new Color3(0.2, 0.7, 0.4);
           plate.material = mat;
@@ -665,20 +715,55 @@ export class ProbeModel {
   }
 
   /** Adiciona um componente diretamente na posição final (sem animação). */
-  place(inst: InstalledComponent, mount: Vector3, normal: Vector3): PartNode {
+  place(inst: InstalledComponent, point: MountPoint): PartNode {
     const spec = getComponent(inst.componentId);
     const node = this.build(spec, inst.instanceId);
-    node.position = mount.clone();
-    this.orient(node, spec, normal);
-    const part = { instanceId: inst.instanceId, componentId: inst.componentId, node, mount, normal };
+    const worldToPart = node.computeWorldMatrix(true).clone().invert();
+    const extent = Vector3.Zero();
+    for (const mesh of node.getChildMeshes()) {
+      mesh.computeWorldMatrix(true);
+      for (const world of mesh.getBoundingInfo().boundingBox.vectorsWorld) {
+        const corner = Vector3.TransformCoordinates(world, worldToPart);
+        extent.maximizeInPlace(new Vector3(Math.abs(corner.x), Math.abs(corner.y), Math.abs(corner.z)));
+      }
+    }
+    const part = { instanceId: inst.instanceId, componentId: inst.componentId, node, mount: point.mount, normal: point.normal, extent };
+    this.applyMount(part, point);
     this.parts.set(inst.instanceId, part);
     return part;
   }
 
-  private orient(node: TransformNode, spec: ComponentSpec, normal: Vector3): void {
-    if (spec.mount === 'internal') node.rotation.y = 0;
-    if (spec.mount === 'side-panel' && normal.x < 0) node.rotation.y = Math.PI;
-    if (spec.mount === 'boom') node.rotation.y = normal.x < 0 ? 0.6 : -0.6;
+  private applyMount(part: PartNode, point: MountPoint): void {
+    const spec = getComponent(part.componentId);
+    const { node, extent } = part;
+    const flipSide = spec.mount === 'side-panel' ? point.normal.x < 0 : spec.id === 'rtg' && point.normal.x > 0;
+    node.rotation.y = flipSide ? Math.PI : 0;
+    node.rotation.z = spec.mount === 'dish' && point.normal.x > 0 ? -Math.PI / 2 : 0;
+    let scale = 1;
+    if (point.cell) {
+      const { x, y, z } = point.cell;
+      scale = Math.min(1, x / Math.max(1e-6, 2 * extent.x), y / Math.max(1e-6, 2 * extent.y), z / Math.max(1e-6, 2 * extent.z));
+    }
+    node.scaling.setAll(scale);
+    node.position.copyFrom(point.mount);
+  }
+
+  private distributeWings(installed: InstalledComponent[]): void {
+    const arrays = installed.flatMap(inst => this.arrays.get(inst.instanceId) ? [this.arrays.get(inst.instanceId)!] : []);
+    if (!arrays.length) return;
+    const [w, d] = this.bus;
+    const lane = d * (this.mission === 'jupiter-system' ? 0.58 : 0.82) / arrays.length;
+    arrays.forEach((wings, index) => {
+      const offset = lane * (index - (arrays.length - 1) / 2);
+      for (const wing of wings) {
+        const a = wing.azimuth;
+        const tangentX = this.mission === 'jupiter-system' ? Math.sin(a) : 0;
+        const tangentZ = this.mission === 'jupiter-system' ? Math.cos(a) : 1;
+        wing.node.position.set(w * (Math.cos(a) - 1) / 2 + tangentX * offset, 0,
+          -d * Math.sin(a) / Math.sqrt(3) + tangentZ * offset);
+        wing.node.scaling.z = Math.min(1, lane * 0.88 / wing.width);
+      }
+    });
   }
 
   remove(instanceId: string): void {
@@ -699,8 +784,9 @@ export class ProbeModel {
       if (!l) continue;
       part.mount = l.mount;
       part.normal = l.normal;
-      if (!inTransit.has(id)) part.node.position = l.mount.clone();
+      if (!inTransit.has(id)) this.applyMount(part, l);
     }
+    this.distributeWings(installed);
   }
 
   /** Reconstrói tudo de uma vez (usado no briefing e em cenas sem animação). */
@@ -710,8 +796,9 @@ export class ProbeModel {
     const ordered = [...installed].sort((a, b) => Number(getComponent(b.componentId).mount === 'bus') - Number(getComponent(a.componentId).mount === 'bus'));
     for (const inst of ordered) {
       const l = lay.get(inst.instanceId)!;
-      this.place(inst, l.mount, l.normal);
+      this.place(inst, l);
     }
+    this.distributeWings(installed);
     this.updateSkin(installed);
     this.setDeployment(this.deployment);
   }

@@ -7,3 +7,7 @@ A escolha de cena tem um identificador revalidado depois da preparação dos sha
 O cinturão principal usa três malhas irregulares reutilizadas por thin instances. A vista Sistema Solar usa uma população sintética semeada com semieixo de 2,1 a 3,3 UA e excentricidades limitadas para preservar essa faixa radial. Há dispersão de inclinação, fase e rotação. A época visual é J2000 e a posição usa um modelo kepleriano heliocêntrico. A escala didática amplia os raios para leitura. As amostras são decorativas e não afetam o voo. Ficam muito abaixo de um pixel em escala física.
 
 Referências de direção e método: [SpaceEngine](https://spaceengine.org/) e [NASA GMAT](https://software.nasa.gov/software/GSC-19640-1).
+
+## Troca de etapa
+
+A vista anterior permanece visível durante a preparação da nova cena. O escurecimento cobre a troca, e a nova vista entra gradualmente após ficar pronta. A simulação da cena anterior fica suspensa durante a preparação. Se uma solicitação mais recente chegar, somente a cena correspondente a ela é exibida. A preferência por movimento reduzido elimina a duração da transição.

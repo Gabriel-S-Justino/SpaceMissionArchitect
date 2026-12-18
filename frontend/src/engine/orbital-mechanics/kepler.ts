@@ -80,6 +80,7 @@ export function propagate(mu: number, s: State, dt: number): State {
   if (!Number.isFinite(x) || x <= lo || x >= hi) x = (lo + hi) / 2;
   for (let i = 0; i < 200; i++) {
     const { F, dF } = evalF(x);
+    if (F === 0) break;
     if (F < 0) lo = x; else hi = x;
     let nx = x - F / dF;
     if (!Number.isFinite(nx) || nx <= lo || nx >= hi) nx = (lo + hi) / 2;

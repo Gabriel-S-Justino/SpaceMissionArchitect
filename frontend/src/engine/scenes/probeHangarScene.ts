@@ -21,7 +21,7 @@ import { HALL, buildHallEquipment, buildIntegrationHall } from './integrationHal
 
 export interface ProbeHangarController extends SceneController {
   sync(installed: InstalledComponent[]): void;
-  highlight(componentId: string | null): void;
+  highlight(componentId: string | null, instanceId?: string | null): void;
   setView(view: 'overview' | 'inspect' | 'reference' | 'deployed'): void;
   /** Expõe no hangar a nave real da NASA equivalente à missão (modelo do NASA 3D Resources). */
   showReference(missionId: MissionId): void;
@@ -161,6 +161,7 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
   let refToken = 0;
   let refCenter = REF_POS.add(new Vector3(0, REF_H + 3, 0));
   const pendingRemovals = new Set<string>();
+  let pendingLayout: InstalledComponent[] | null = null;
   const inTransit = new Set<string>();
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const wingTravelSeconds = 5.2;
@@ -200,15 +201,16 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
   function animateInstall(inst: InstalledComponent): void {
     const spec = getComponent(inst.componentId);
     const lay = probe.layout(current).get(inst.instanceId)!;
-    const part = probe.place(inst, lay.mount, lay.normal);
+    const part = probe.place(inst, lay);
     if (spec.mount === 'bus' || spec.mount === 'skin' || spec.mount === 'none') {
       // Estrutura e mantas são instaladas sem os braços (ponte rolante / equipe técnica)
-      part.node.scaling = new Vector3(0.01, 0.01, 0.01);
+      const installedScale = part.node.scaling.x;
+      part.node.scaling.setAll(0.01);
       let t = 0;
       const obs = scene.onBeforeRenderObservable.add(() => {
         t += engine.getDeltaTime() / 1000;
         const k = Math.min(1, t / 0.6);
-        part.node.scaling.setAll(Math.max(0.01, k));
+        part.node.scaling.setAll(Math.max(0.01, k * installedScale));
         if (k >= 1) scene.onBeforeRenderObservable.remove(obs);
       });
       return;
@@ -263,12 +265,36 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
     });
   }
 
+  function applyLayout(installed: InstalledComponent[]): void {
+    const prevIds = new Set(current.map((i) => i.instanceId));
+    const nextIds = new Set(installed.map((i) => i.instanceId));
+    const rebuilt = current.length === 0 || current.filter(i => !nextIds.has(i.instanceId)).length
+      + installed.filter(i => !prevIds.has(i.instanceId)).length > 1;
+    current = installed;
+    if (rebuilt) {
+      // Reconcilia restaurações e alterações em lote sem deixar os braços seguirem pontos obsoletos.
+      probe.rebuild(installed);
+      probe.setDeployment(0);
+    } else {
+      for (const id of prevIds) if (!nextIds.has(id)) animateRemoval(id);
+      const added = installed.filter((i) => !prevIds.has(i.instanceId));
+      // Barramento primeiro, para que os demais tenham onde ser fixados
+      added.sort((a, b) => Number(getComponent(b.componentId).mount === 'bus') - Number(getComponent(a.componentId).mount === 'bus'));
+      for (const inst of added) animateInstall(inst);
+      probe.relayout(installed, inTransit);
+      probe.updateSkin(installed);
+    }
+    probe.setDeployment(probe.deploymentFraction);
+    for (const p of probe.partNodes) p.node.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    frame();
+  }
+
   return {
     scene,
     update(dt) {
       if (!reduceMotion.matches) hall.updateHoist(dt);
       const robotBusy = leftArm.busy || rightArm.busy || inTransit.size > 0;
-      const target = view === 'deployed' && !robotBusy ? 1 : 0;
+      const target = view === 'deployed' && !robotBusy && !pendingLayout ? 1 : 0;
       const fraction = probe.deploymentFraction;
       if (fraction !== target) {
         const frameSeconds = Math.max(dt, Math.min(0.22, engine.getDeltaTime() / 1000));
@@ -277,6 +303,11 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
       }
       // Os braços só se movimentam depois que as asas liberam sua área de trabalho.
       if (probe.deploymentFraction === 0) {
+        if (pendingLayout && !robotBusy) {
+          const installed = pendingLayout;
+          pendingLayout = null;
+          applyLayout(installed);
+        }
         leftArm.update(dt);
         rightArm.update(dt);
       }
@@ -291,42 +322,18 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
         if (w.root.isEnabled()) w.update(dt, w.root.position.y > 2 && inTransit.size > 0, inTransit.size > 0);
       }
     },
-    setQuality(level) {
-      base.setQuality(level);
-
-    },
-    sync(installed) {
-      const prevIds = new Set(current.map((i) => i.instanceId));
-      const nextIds = new Set(installed.map((i) => i.instanceId));
-      const first = current.length === 0 && probe.partNodes.length === 0;
-      current = installed;
-      if (first) {
-        // Restauração de campanha: monta tudo sem animação
-        probe.rebuild(installed);
-        probe.setDeployment(0);
-      } else {
-        for (const id of prevIds) if (!nextIds.has(id)) animateRemoval(id);
-        const added = installed.filter((i) => !prevIds.has(i.instanceId));
-        // Barramento primeiro, para que os demais tenham onde ser fixados
-        added.sort((a, b) => Number(getComponent(b.componentId).mount === 'bus') - Number(getComponent(a.componentId).mount === 'bus'));
-        for (const inst of added) animateInstall(inst);
-        probe.relayout(installed, inTransit);
-        probe.updateSkin(installed);
-      }
-      probe.setDeployment(probe.deploymentFraction);
-      for (const p of probe.partNodes) p.node.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-      frame();
-    },
-    highlight(componentId) {
+    setQuality: base.setQuality,
+    sync(installed) { pendingLayout = installed; },
+    highlight(componentId, instanceId) {
       highlighted.forEach((m) => highlight.removeMesh(m));
       highlighted = [];
       if (!componentId) return;
       for (const p of probe.partNodes) {
-        if (p.componentId !== componentId) continue;
+        if (p.componentId !== componentId || (instanceId && p.instanceId !== instanceId)) continue;
         for (const m of p.node.getChildMeshes() as Mesh[]) { highlight.addMesh(m, Color3.FromHexString('#f2a33a')); highlighted.push(m); }
       }
       if (view === 'inspect') {
-        const part = probe.partNodes.find((p) => p.componentId === componentId);
+        const part = instanceId ? probe.getPart(instanceId) : probe.partNodes.find(p => p.componentId === componentId);
         if (part) { camera.setTarget(toWorld(part.mount)); camera.radius = 4.5; }
       }
     },
