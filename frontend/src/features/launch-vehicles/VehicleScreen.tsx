@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AbstractEngine } from '@babylonjs/core';
 import { useScene } from '../../components/useScene';
 import { fmtKg, SourceRef, Stat, StatusChip } from '../../components/ui';
 import { findVehicle, getMission, launchVehicles } from '../../engine/catalog';
@@ -9,16 +8,19 @@ import { createRocketHangarScene } from '../../engine/scenes/otherScenes';
 import { useCampaign } from '../../store/campaignStore';
 
 const maxHeight = Math.max(...launchVehicles.vehicles.map((v) => v.heightM));
-const factory = (e: AbstractEngine) => createRocketHangarScene(e, maxHeight);
 
 export function VehicleScreen() {
-  const ctrl = useScene('rocket-hangar', factory);
   const campaign = useCampaign((s) => s.campaign)!;
   const selectVehicle = useCampaign((s) => s.selectVehicle);
   const goTo = useCampaign((s) => s.goTo);
   const mission = getMission(campaign.missionId!);
   const [viewId, setViewId] = useState<string>(campaign.vehicleId ?? launchVehicles.vehicles[0]!.id);
   const vehicle = findVehicle(viewId)!;
+  const ctrl = useScene('rocket-hangar', engine => {
+    const scene = createRocketHangarScene(engine, maxHeight);
+    scene.showVehicle(vehicle);
+    return scene;
+  });
 
   const ctx = useMemo(() => validateMission({ mission, config: campaign.spacecraft, vehicleId: viewId, plan: campaign.plan!, assistance: campaign.assistance }).context, [mission, campaign.spacecraft, viewId, campaign.plan, campaign.assistance]);
   const profileId = ctx.profile.launchProfile;

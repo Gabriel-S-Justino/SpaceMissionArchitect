@@ -2,14 +2,32 @@
  * Gerencia o único Engine Babylon.js da aplicação: troca de cenas com descarte de recursos,
  * perda/recuperação de contexto WebGL e redução de qualidade quando a taxa de quadros cai.
  */
-import { Engine, WebGPUEngine, type AbstractEngine, type Scene } from '@babylonjs/core';
+import { Engine, WebGPUEngine, type AbstractEngine, type Scene, type Vector3 } from '@babylonjs/core';
+import type { LaunchVehicle } from '../../types/catalog';
+import type { OrbitalHandoff } from './orbitalHandoff';
+import { transitionPlan } from './transitionPlan';
+import { SceneTransitionDirector } from './SceneTransitionDirector';
+import { createTransitScene, type TransitScene } from '../scenes/transitScene';
 
+export interface TransitionPortal {
+  /** Ponto de passagem em coordenadas locais e orientação de saída. */
+  position: Vector3;
+  outward: Vector3;
+  waypoints: Vector3[];
+  setOpen(fraction: number): void;
+}
 export interface SceneController {
   scene: Scene;
   /** Chamado a cada quadro antes do render (dt em segundos de relógio real). */
   update?(dtS: number): void;
   /** Ajuste de qualidade (0 = baixo, 1 = médio, 2 = alto). */
   setQuality?(level: number): void;
+  /** Estado da câmera e do instante de inserção para a passagem entre referenciais. */
+  captureOrbitalHandoff?(): OrbitalHandoff | null;
+  acceptOrbitalHandoff?(handoff: OrbitalHandoff): void;
+  transitVehicle?: LaunchVehicle;
+  transitionPortal?: TransitionPortal;
+  setVisible?(visible: boolean): void;
   dispose(): void;
 }
 
@@ -22,6 +40,7 @@ export interface EngineStatus {
   quality: number;
   loading: boolean;
   degraded: boolean;
+  transitionLabel: string | null;
 }
 
 type Listener = (s: EngineStatus) => void;
@@ -29,9 +48,8 @@ type Listener = (s: EngineStatus) => void;
 class SceneManagerImpl {
   private engine: AbstractEngine | null = null;
   private canvas: HTMLCanvasElement | null = null;
-  private outgoingCanvas: HTMLCanvasElement | null = null;
-  private dissolve: Animation | null = null;
-  private revealNextFrame = false;
+  private curtain: HTMLElement | null = null;
+  private director: SceneTransitionDirector | null = null;
   private current: SceneController | null = null;
   private currentKey = '';
   private listeners = new Set<Listener>();
@@ -40,13 +58,13 @@ class SceneManagerImpl {
   private attachToken = 0;
   /** Cena pedida antes de o canvas existir (o efeito da tela roda antes do efeito do App que cria o Engine). */
   private pending: { key: string; factory: SceneFactory<SceneController>; resolve: (c: SceneController | null) => void } | null = null;
-  status: EngineStatus = { backend: 'pending', contextLost: false, fps: 60, quality: 2, loading: false, degraded: false };
+  status: EngineStatus = { backend: 'pending', contextLost: false, fps: 60, quality: 2, loading: false, degraded: false, transitionLabel: null };
 
-  async attach(canvas: HTMLCanvasElement, gpuCanvas: HTMLCanvasElement, outgoingCanvas: HTMLCanvasElement): Promise<void> {
+  async attach(canvas: HTMLCanvasElement, gpuCanvas: HTMLCanvasElement, curtain: HTMLElement): Promise<void> {
     if (this.canvas === canvas) return;
     if (this.canvas) this.detach();
     this.canvas = canvas;
-    this.outgoingCanvas = outgoingCanvas;
+    this.curtain = curtain;
     const token = ++this.attachToken;
     this.setStatus({ backend: 'pending', contextLost: false });
     let engine: AbstractEngine | undefined;
@@ -93,7 +111,10 @@ class SceneManagerImpl {
     this.engine = engine;
     gpuCanvas.style.visibility = backend === 'webgpu' ? 'visible' : 'hidden';
     canvas.style.visibility = backend === 'webgl2' ? 'visible' : 'hidden';
-    engine.onContextLostObservable.add(() => this.setStatus({ contextLost: true }));
+    engine.onContextLostObservable.add(() => {
+      this.skipTransition();
+      this.setStatus({ contextLost: true });
+    });
     engine.onContextRestoredObservable.add(() => this.setStatus({ contextLost: false }));
     const onResize = () => this.engine?.resize();
     window.addEventListener('resize', onResize);
@@ -105,9 +126,16 @@ class SceneManagerImpl {
       last = now;
       const ctrl = this.current;
       if (!ctrl || this.status.contextLost) return;
-      if (!this.status.loading) ctrl.update?.(Math.min(0.1, elapsed));
-      ctrl.scene.render();
-      if (this.revealNextFrame) this.revealScene();
+      if (this.director) {
+        try { this.director.render(Math.min(0.35, elapsed)); }
+        catch (error) {
+          console.warn('Transição 3D interrompida; retornando ao enquadramento estável.', error);
+          this.skipTransition();
+        }
+      } else {
+        if (!this.status.loading) ctrl.update?.(Math.min(0.1, elapsed));
+        ctrl.scene.render();
+      }
       this.monitorPerformance(Math.min(1, elapsed));
     });
     this.setStatus({ backend, quality: 2, degraded: false, fps: 60 });
@@ -132,101 +160,107 @@ class SceneManagerImpl {
     if (Math.abs(fps - this.status.fps) > 5) this.setStatus({ fps: Math.round(fps) });
   }
 
-  /** Mostra uma cena; a cena anterior é descartada (sem múltiplos engines ativos). */
+  /** Cancela qualquer percurso anterior antes de preparar o mais recente. */
+  private cancelTransition(): void {
+    const director = this.director;
+    this.director = null;
+    director?.dispose();
+    this.current?.setVisible?.(true);
+    if (this.curtain) this.curtain.style.opacity = '0';
+  }
+
+  /** Pular o percurso não muda o estado da missão nem impede a preparação da cena. */
+  skipTransition(): void { this.director?.finish(); }
+  get transitionInfo() { return this.director?.info ?? null; }
+
+  /** O destino é criado e preparado antes de ser mostrado; a cena antiga permanece válida em caso de erro. */
   async show<T extends SceneController>(key: string, factory: SceneFactory<T>): Promise<T | null> {
     if (this.status.backend === 'unavailable') return null;
     if (!this.engine) {
-      // Sem Engine ainda: guarda o pedido (o mais recente vale) e cria a cena assim que o canvas for ligado
       this.pending?.resolve(null);
       return new Promise<T | null>((resolve) => { this.pending = { key, factory, resolve: resolve as (c: SceneController | null) => void }; });
     }
     if (this.currentKey === key && this.current) {
       if (this.status.loading) {
         this.loadToken++;
-        this.setStatus({ loading: false });
+        this.cancelTransition();
+        this.setStatus({ loading: false, transitionLabel: null });
       }
       return this.current as T;
     }
     const token = ++this.loadToken;
-    this.setStatus({ loading: true });
+    this.cancelTransition();
+    this.setStatus({ loading: true, transitionLabel: null });
     let incoming: T | undefined;
+    let transit: TransitScene | undefined;
+    let director: SceneTransitionDirector | undefined;
     let readyTimer = 0;
+    const ready = async (scene: Scene) => {
+      await Promise.race([
+        scene.whenReadyAsync(),
+        new Promise<never>((_, reject) => {
+          readyTimer = window.setTimeout(() => reject(new Error(`Tempo limite na preparação de ${key}.`)), 25000);
+        }),
+      ]);
+      window.clearTimeout(readyTimer);
+    };
     try {
       incoming = await factory(this.engine);
       if (token !== this.loadToken) return null;
-      const scene = incoming.scene;
-      await Promise.race([
-        scene.whenReadyAsync(),
-        new Promise<void>(resolve => {
-          readyTimer = window.setTimeout(() => {
-            console.warn(`Cena ${key} exibida com recursos pendentes.`);
-            resolve();
-          }, 20000);
-        }),
-      ]);
-      if (token !== this.loadToken) return null;
       incoming.setQuality?.(this.status.quality);
       const previous = this.current;
-      const ready = incoming;
-      if (previous) this.captureScene(previous);
-      this.current = ready;
+      const plan = transitionPlan(this.currentKey, key);
+      // Transferência espacial: o modelo orbital recebe o referencial local e relógio da ascensão.
+      if (plan.kind === 'orbital' && previous) {
+        const handoff = previous.captureOrbitalHandoff?.();
+        if (handoff) incoming.acceptOrbitalHandoff?.(handoff);
+      }
+      await ready(incoming.scene);
+      if (token !== this.loadToken) return null;
+      if (previous && plan.duration > 0 && this.curtain && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        // Uma terceira cena leve e temporária, no mesmo Engine; nunca renderizamos duas cenas no mesmo quadro.
+        try {
+          transit = createTransitScene(this.engine, plan, incoming.transitVehicle ?? previous.transitVehicle);
+          await ready(transit.scene);
+        } catch (error) {
+          transit?.dispose();
+          transit = undefined;
+          console.warn('Percurso de ligação indisponível; preservando o destino preparado.', error);
+        }
+        if (token !== this.loadToken) return null;
+        if (transit) {
+          const bridge = transit;
+          const curtain = this.curtain;
+          previous.setVisible?.(false);
+          this.setStatus({ transitionLabel: plan.label });
+          await new Promise<void>(resolve => {
+            director = new SceneTransitionDirector(plan, previous.scene, incoming!.scene, bridge, curtain, resolve, previous.transitionPortal, incoming!.transitionPortal);
+            this.director = director;
+            transit = undefined;
+          });
+          if (token !== this.loadToken) return null;
+          this.cancelTransition();
+        }
+      }
+      const result = incoming;
+      previous?.setVisible?.(false);
+      result.setVisible?.(true);
+      this.current = result;
       this.currentKey = key;
       incoming = undefined;
       previous?.dispose();
-      return ready;
+      return result;
     } catch (error) {
       if (token === this.loadToken) throw error;
       return null;
     } finally {
       window.clearTimeout(readyTimer);
+      if (director && this.director === director) this.cancelTransition();
+      transit?.dispose();
       try { incoming?.dispose(); } finally {
-        if (token === this.loadToken) this.setStatus({ loading: false });
+        if (token === this.loadToken) this.setStatus({ loading: false, transitionLabel: null });
       }
     }
-  }
-
-  /** Congela o último quadro apenas no momento da troca, sem manter dois engines ou render loops. */
-  private captureScene(previous: SceneController): void {
-    const outgoing = this.outgoingCanvas;
-    const source = this.engine?.getRenderingCanvas();
-    if (!outgoing || !source || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    this.clearDissolve();
-    try {
-      const context = outgoing.getContext('2d');
-      if (!context || !source.width || !source.height) return;
-      const scale = Math.min(1, 1600 / Math.max(source.width, source.height));
-      outgoing.width = Math.max(1, Math.round(source.width * scale));
-      outgoing.height = Math.max(1, Math.round(source.height * scale));
-      // O buffer WebGL pode ser descartado após a composição. Capture no mesmo turno do render.
-      previous.scene.render();
-      context.drawImage(source, 0, 0, outgoing.width, outgoing.height);
-      outgoing.style.visibility = 'visible';
-      this.revealNextFrame = true;
-    } catch {
-      this.clearDissolve();
-    }
-  }
-
-  private revealScene(): void {
-    this.revealNextFrame = false;
-    const outgoing = this.outgoingCanvas;
-    if (!outgoing) return;
-    const animation = outgoing.animate([
-      { opacity: 1, transform: 'scale(1)', filter: 'blur(0px)' },
-      { opacity: 0, transform: 'scale(1.06)', filter: 'blur(5px)' },
-    ], { duration: 560, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
-    this.dissolve = animation;
-    animation.onfinish = () => { if (this.dissolve === animation) this.clearDissolve(); };
-  }
-
-  private clearDissolve(): void {
-    this.revealNextFrame = false;
-    this.dissolve?.cancel();
-    this.dissolve = null;
-    if (!this.outgoingCanvas) return;
-    this.outgoingCanvas.style.visibility = 'hidden';
-    this.outgoingCanvas.width = 1;
-    this.outgoingCanvas.height = 1;
   }
 
   get controller(): SceneController | null { return this.current; }
@@ -234,22 +268,23 @@ class SceneManagerImpl {
 
   clear(): void {
     this.loadToken++;
-    this.clearDissolve();
+    this.cancelTransition();
     this.current?.dispose();
     this.current = null;
     this.currentKey = '';
+    this.setStatus({ loading: false, transitionLabel: null });
   }
 
   detach(): void {
     this.attachToken++;
     this.pending?.resolve(null);
     this.pending = null;
-    this.setStatus({ backend: 'pending', loading: false, contextLost: false });
+    this.setStatus({ backend: 'pending', loading: false, contextLost: false, transitionLabel: null });
     this.clear();
     this.engine?.dispose();
     this.engine = null;
     this.canvas = null;
-    this.outgoingCanvas = null;
+    this.curtain = null;
   }
 
   subscribe(l: Listener): () => void {

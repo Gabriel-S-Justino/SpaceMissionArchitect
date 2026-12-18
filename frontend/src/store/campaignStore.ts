@@ -95,7 +95,7 @@ interface Store {
   selectVehicle(id: string): void;
   updatePlan(patch: Partial<MissionPlan>): void;
   runValidation(): void;
-  recordLaunch(outcome: FlightOutcome, events: FlightEventRecord[], effects: string[], insertion?: OrbitInsertion | null): void;
+  recordLaunch(outcome: FlightOutcome, events: FlightEventRecord[], effects: string[], insertion?: OrbitInsertion | null, coastElapsedS?: number): void;
   /** Operações: relógio da missão e comando de partida (persistidos para retomar a missão). */
   setOpsClock(t: number, departureCommandT?: number | null): void;
   recordManeuver(record: ManeuverRecord, event: FlightEventRecord, propellantRemainingKg: number, insertion?: Campaign['insertionState']): void;
@@ -212,12 +212,12 @@ export const useCampaign = create<Store>()(persist((set, get) => {
       });
     },
 
-    recordLaunch(outcome, events, effects, insertion) {
+    recordLaunch(outcome, events, effects, insertion, coastElapsedS = 0) {
       patch((x) => {
         const mission = x.missionId ? getMission(x.missionId) : null;
         return {
           ...x, flightOutcome: outcome, flightEvents: [...x.flightEvents, ...events], activeEffects: [...new Set([...x.activeEffects, ...effects])],
-          orbitInsertion: outcome === 'orbit' ? insertion ?? null : null, opsClockS: 0, departureCommandT: null,
+          orbitInsertion: outcome === 'orbit' ? insertion ?? null : null, opsClockS: outcome === 'orbit' && Number.isFinite(coastElapsedS) ? Math.max(0, coastElapsedS) : 0, departureCommandT: null,
           propellantRemainingKg: x.spacecraft.propellantKg,
           stage: outcome === 'orbit' ? 'flight' : 'report',
           insertionState: outcome === 'orbit' && mission?.planning.type === 'earth-orbit' ? 'captured' : 'none',

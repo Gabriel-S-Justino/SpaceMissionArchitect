@@ -291,6 +291,12 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
 
   return {
     scene,
+    transitionPortal: {
+      position: new Vector3(0, 2.7, HALL.depth / 2 + 2),
+      outward: Vector3.Forward(),
+      waypoints: [new Vector3(0, 9.5, 15), new Vector3(0, 2.7, HALL.depth / 2 - 5)],
+      setOpen: hall.setDoorOpen,
+    },
     update(dt) {
       if (!reduceMotion.matches) hall.updateHoist(dt);
       const robotBusy = leftArm.busy || rightArm.busy || inTransit.size > 0;
@@ -323,7 +329,7 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
       }
     },
     setQuality: base.setQuality,
-    sync(installed) { pendingLayout = installed; },
+    sync(installed) { if (installed !== current) pendingLayout = installed; },
     highlight(componentId, instanceId) {
       highlighted.forEach((m) => highlight.removeMesh(m));
       highlighted = [];

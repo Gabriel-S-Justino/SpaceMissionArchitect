@@ -75,18 +75,22 @@ function Screen() {
 export function App() {
   const gpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const outgoingRef = useRef<HTMLCanvasElement>(null);
+  const curtainRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<EngineStatus>(sceneManager.status);
   const stage = useCampaign(s => s.campaign?.stage ?? 'identification');
   const notice = useCampaign((s) => s.notice);
   const dismiss = useCampaign((s) => s.dismissNotice);
   useEffect(() => {
-    if (canvasRef.current && gpuCanvasRef.current && outgoingRef.current) {
-      void sceneManager.attach(canvasRef.current, gpuCanvasRef.current, outgoingRef.current);
+    if (canvasRef.current && gpuCanvasRef.current && curtainRef.current) {
+      void sceneManager.attach(canvasRef.current, gpuCanvasRef.current, curtainRef.current);
     }
     const unsub = sceneManager.subscribe(setStatus);
     return () => { unsub(); sceneManager.detach(); };
   }, []);
+  useEffect(() => {
+    if (shellRef.current) shellRef.current.inert = status.loading;
+  }, [status.loading]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(dismiss, 6000);
@@ -94,11 +98,17 @@ export function App() {
   }, [notice, dismiss]);
   return (
     <ErrorBoundary>
-      <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
-      <canvas ref={gpuCanvasRef} className="render-canvas" style={{ visibility: "hidden" }} aria-hidden="true" />
-      <canvas className="render-canvas scene-transition" ref={outgoingRef} aria-hidden="true" />
+      <canvas ref={canvasRef} className={`render-canvas${status.loading ? " canvas-busy" : ""}`} data-testid="render-canvas" />
+      <canvas ref={gpuCanvasRef} className={`render-canvas${status.loading ? " canvas-busy" : ""}`} style={{ visibility: "hidden" }} aria-hidden="true" />
+      <div className="scene-curtain" ref={curtainRef} aria-hidden="true" />
       {status.loading && <div className="loading-bar" role="progressbar" aria-label={`Preparando ${STAGE_LABEL[stage]}`} />}
-      <div className="app-shell">
+      {status.transitionLabel && (
+        <div className="transit-controls" role="status" data-testid="scene-transition">
+          <span>{status.transitionLabel}</span>
+          <button className="btn small" onClick={() => sceneManager.skipTransition()} data-testid="skip-transition">Pular percurso</button>
+        </div>
+      )}
+      <div ref={shellRef} className={`app-shell${(status.transitionLabel || (status.loading && sceneManager.key !== '')) ? ' in-transit' : ''}`}>
         <TopBar />
         <MissionAdvisor />
         <main className="workspace">

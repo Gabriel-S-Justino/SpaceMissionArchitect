@@ -39,7 +39,12 @@ export function LaunchScreen() {
     return new LaunchController({ mission, config: campaign.spacecraft, vehicle, plan: campaign.plan!, profile: v.context.profile, validation: v, seed: campaign.seed, attempt: campaign.attempt * 100 + window });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [window]);
-  const factory = useMemo(() => (e: AbstractEngine) => createLaunchPadScene(e, vehicle, campaign.spacecraft.installed, mission.id), [vehicle, campaign.spacecraft.installed, mission.id]);
+  const factory = useMemo(() => (e: AbstractEngine) => {
+    const scene = createLaunchPadScene(e, vehicle, campaign.spacecraft.installed, mission.id);
+    scene.bind(ctrl);
+    scene.update?.(0);
+    return scene;
+  }, [vehicle, campaign.spacecraft.installed, mission.id, ctrl]);
   const pad = useScene(`launch-pad-${campaign.attempt}-${window}`, factory);
   const [snap, setSnap] = useState<LaunchSnapshot>(() => ctrl.snapshot());
   const [camera, setCamera] = useState<PadCamera>('overview');
@@ -76,7 +81,10 @@ export function LaunchScreen() {
   const a = ctrl.actions;
   const tel = snap.telemetry;
   const final = FINAL.has(snap.state);
-  const finish = () => recordLaunch(ctrl.flightOutcome, ctrl.flightEvents, ctrl.activeEffects, ctrl.insertion);
+  const finish = () => {
+    const handoff = pad?.captureOrbitalHandoff();
+    recordLaunch(ctrl.flightOutcome, ctrl.flightEvents, ctrl.activeEffects, ctrl.insertion, handoff?.elapsedS);
+  };
   const newWindow = () => {
     recordEvent({ t: 0, phase: 'pad', id: `scrub-${window}`, label: 'Lançamento cancelado (scrub); nova janela agendada', severity: 'aviso' });
     userCamera.current = false;

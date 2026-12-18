@@ -5,3 +5,41 @@ O registro do motor de ascensão fornece o evento de ignição. O controlador av
 A cena continua lendo a pressão do ambiente e agora normaliza a intensidade da pluma pelo empuxo nominal dos estágios ativos na pressão corrente, incluindo queima paralela. A nova janela após scrub carrega uma cena nova, limpando estado de câmera, estruturas de plataforma e efeitos do voo anterior.
 
 Os detritos ainda começam no estado que a cena recebe no quadro que consome a separação. Uma evolução posterior deve interpolar ou transportar os estados no instante exato do evento para remover o erro visual em altas compressões de tempo.
+
+## Transições de ambientes em tempo real
+
+A navegação deixa de capturar o último quadro do canvas. O `SceneManager` prepara o destino e
+aguarda os recursos rastreados pelo Babylon.js; o `SceneTransitionDirector` renderiza uma câmera
+de saída, uma cena de ligação em 3D e uma câmera de entrada. As cenas de ligação têm geometria
+própria (corredores, portões móveis, área industrial, transporte do veículo selecionado e
+terminal de controle); são percursos cinematográficos compactos, não uma planta georreferenciada
+de uma base espacial. Escurecimentos breves ocultam apenas os limites entre referenciais locais.
+O portão da sala limpa abre na própria cena durante o percurso. Uma mudança de representação
+(planejamento) é mostrada como acesso ao centro de controle, não como deslocamento físico da sonda.
+
+Há um único Engine, um único render loop e uma única cena renderizada por quadro. O percurso
+intermediário e as câmeras temporárias são descartados ao terminar ou cancelar. Requisições
+superadas não assumem o canvas; o destino é preparado com os componentes e modelos atuais antes da
+revelação. O usuário pode pular a sequência e a preferência `prefers-reduced-motion` desativa
+o percurso. Durante a preparação/trânsito o HUD não aceita comandos involuntários.
+
+### Passagem à órbita
+
+A ascensão já altera céu, névoa e terreno conforme a altitude. Ao concluir o lançamento, o
+controlador continua fornecendo os parâmetros físicos de inserção; o tempo já percorrido no
+costeio visual, o enquadramento e a fração de abertura da sonda são transferidos à cena orbital.
+O offset da câmera é convertido para a base radial/tangencial/normal e reconstruído no novo
+referencial, com limites para câmeras remotas ou embarcadas. A vista permanece junto à sonda,
+depois abre progressivamente para a trajetória. Ao alterar o foco entre escalas muito diferentes,
+o zoom e a panorâmica são coordenados para evitar cruzar o planeta com a câmera em escala local.
+
+Não é um modelo geográfico contínuo entre a plataforma terrestre e a efeméride heliocêntrica:
+a trajetória orbital continua baseada no modelo existente de inserção/efemérides e os percursos
+terrestres usam tempo comprimido. As etapas 'flight' e 'science' compartilham a mesma cena e
+continuam a propagação, sem reconstruir a sonda.
+
+### Validação
+
+- `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`
+- `npm run test:e2e:transitions` (Chromium, movimento real, descarte, cancelamento, redução de movimento)
+- `npm run test:e2e` (fluxo integral da missão); `E2E_CHROMIUM_PATH` permite um Chromium instalado no ambiente.

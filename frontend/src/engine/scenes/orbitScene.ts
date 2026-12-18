@@ -23,6 +23,8 @@ import {
 import type { InstalledComponent } from '../../types/campaign';
 import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { SceneController } from '../core/SceneManager';
+import { fromOrbitalFrame, orbitalCamera, type OrbitalHandoff } from '../core/orbitalHandoff';
+import { smootherStep } from '../core/transitionPlan';
 import { ProbeModel } from '../entities/probeModel';
 import { buildRocket, type RocketModel } from '../entities/rocketModel';
 import { attitudeBasis, type AttitudeMode, type Basis } from '../orbital-mechanics/attitude';
@@ -92,7 +94,7 @@ export interface OrbitSceneController extends SceneController {
   setMission(m: OrbitMission | null): void;
   setClock(c: Partial<ClockControl>): void;
   setTime(t: number): void;
-  setFocus(f: OrbitFocus): void;
+  setFocus(f: OrbitFocus, immediate?: boolean): void;
   setScale(s: ScaleMode): void;
   setProbe(installed: InstalledComponent[], deployed: boolean, family: MissionId): void;
   deployArrays(): void;
@@ -222,7 +224,7 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
   const overlay = document.createElement('div');
   overlay.className = 'orbit-labels';
   overlay.setAttribute('data-testid', 'orbit-labels');
-  Object.assign(overlay.style, { position: 'fixed', inset: '0', pointerEvents: 'none', overflow: 'hidden' });
+  Object.assign(overlay.style, { position: 'fixed', inset: '0', pointerEvents: 'none', overflow: 'hidden', visibility: 'hidden' });
   canvas?.parentElement?.insertBefore(overlay, canvas.nextSibling);
   const makeLabel = (text: string, cls: string): HTMLDivElement => {
     const el = document.createElement('div');
@@ -311,7 +313,7 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
   const stack = new TransformNode('probe-stack', scene);
   let probe: ProbeModel | null = null;
   let hasArrays = false;
-  let deployAnim: { from: number; t0: number } | null = null;
+  let deployAnim: { from: number; t0: number | null } | null = null;
   let rocket: RocketModel | null = null;
   let stageDrift: { t0: number; basis: Basis } | null = null;
   const stackQ = new Quaternion();
@@ -350,7 +352,10 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
   let focus: OrbitFocus = 'trajectory';
   let scaleMode: ScaleMode = 'physical';
   const origin: V3 = [0, 0, 0];
-  let transition: { from: V3; t0: number; r0: number; r1: number; ab?: [number, number, number, number] } | null = null;
+  const defaultFov = camera.fov;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let handoffDelayS: number | null = null;
+  let transition: { from: V3; t0: number; duration: number; r0: number; r1: number; fov0: number; up0: Vector3; ab?: [number, number, number, number] } | null = null;
   /** Trecho enquadrado pela vista "Trajetória" (centro + trecho): muda ao trocar de fase, ex.: estacionamento → TLI. */
   let framedKey: string | null = null;
   const segmentKey = () => (tl ? (({ segment }) => `${segment.center}:${segment.id}`)(stateAt(tl, t)) : null);
@@ -383,8 +388,12 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
     if (c === 'earth' && s.segment.id === 'parking') ext = norm(s.r);
     return Math.min(ext * (c === 'sun' ? 1.6 : 2.6), 40 * AU);
   };
-  const startFocus = (f: OrbitFocus) => {
-    transition = { from: [...origin] as V3, t0: performance.now(), r0: camera.radius, r1: framingRadius(f) };
+  const startFocus = (f: OrbitFocus, immediate = false) => {
+    handoffDelayS = null;
+    const r1 = framingRadius(f);
+    const delta = Math.abs(Math.log(Math.max(3,camera.radius) / Math.max(3,r1)));
+    transition = { from: [...origin] as V3, t0: performance.now(), duration: Math.min(3200, 1200 + 170*delta),
+      r0: Math.max(3,camera.radius), r1, fov0: camera.fov, up0: camera.upVector.clone() };
     if (f === 'probe') {
       // Câmera do lado iluminado: 50° fora da direção do Sol, para ver a sonda em relevo e não só a face na sombra
       const h = probeHelio();
@@ -404,6 +413,15 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
     }
     focus = f;
     framedKey = segmentKey();
+    if (immediate || reduceMotion.matches) {
+      const position = focusPoint(f);
+      origin.splice(0, 3, ...position);
+      camera.radius = r1;
+      camera.fov = defaultFov;
+      camera.upVector = Vector3.Up();
+      if (transition.ab) { camera.alpha = transition.ab[1]; camera.beta = transition.ab[3]; }
+      transition = null;
+    }
   };
 
   // Quadro: posição dos corpos, sonda, origem, escala e rótulos
@@ -601,10 +619,27 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
     // Origem flutuante (com transição suave entre focos)
     const target = focusPoint(focus);
     if (transition) {
-      const k = Math.min(1, (performance.now() - transition.t0) / 1400);
-      const e = k * k * (3 - 2 * k);
-      for (let i = 0; i < 3; i++) origin[i] = transition.from[i]! + (target[i]! - transition.from[i]!) * e;
-      camera.radius = Math.exp(Math.log(transition.r0) + (Math.log(transition.r1) - Math.log(transition.r0)) * e);
+      const k = Math.min(1, (performance.now() - transition.t0) / transition.duration);
+      const e = smootherStep(k);
+      // Ao sair de uma vista local, abre primeiro o enquadramento; ao aproximar, desloca o
+      // centro antes de reduzir a escala. Evita cruzar o planeta com uma câmera a poucos metros.
+      const wide = transition.r1 > transition.r0 * 10;
+      const close = transition.r0 > transition.r1 * 10;
+      const pan = wide ? smootherStep((k - 0.64) / 0.36) : close ? smootherStep(k / 0.40) : e;
+      const zoom = wide ? smootherStep(k / 0.62) : close ? smootherStep((k - 0.42) / 0.58) : e;
+      for (let i = 0; i < 3; i++) origin[i] = transition.from[i]! + (target[i]! - transition.from[i]!) * pan;
+      camera.radius = Math.exp(Math.log(transition.r0) + (Math.log(transition.r1) - Math.log(transition.r0)) * zoom);
+      camera.fov = transition.fov0 + (defaultFov - transition.fov0) * e;
+      // Mantém o horizonte da câmera de lançamento na primeira vista e retoma a orientação
+      // de referência da visualização orbital enquanto o enquadramento se abre.
+      if (Vector3.DistanceSquared(transition.up0, Vector3.Up()) > 1e-8) {
+        const turn = Quaternion.Identity();
+        Quaternion.FromUnitVectorsToRef(transition.up0,Vector3.Up(),turn);
+        const rotation = Quaternion.Slerp(Quaternion.Identity(),turn,e);
+        const up = Vector3.Zero();
+        transition.up0.rotateByQuaternionToRef(rotation,up);
+        camera.upVector=up.normalize();
+      }
       if (transition.ab) {
         camera.alpha = transition.ab[0] + (transition.ab[1] - transition.ab[0]) * e;
         camera.beta = transition.ab[2] + (transition.ab[3] - transition.ab[2]) * e;
@@ -614,6 +649,9 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
       origin[0] = target[0]; origin[1] = target[1]; origin[2] = target[2];
     }
     camera.target.setAll(0);
+    // ArcRotateCamera atualiza a posição ao calcular a matriz de vista; os rótulos e
+    // a oclusão precisam usar a posição deste quadro, não a do quadro anterior.
+    camera.getViewMatrix(true);
     belt.update((epochMs - Date.UTC(2000, 0, 1, 12)) / 1000 + t, origin,
       scaleMode === 'didactic' ? camera.radius * camera.fov / Math.max(1, engine.getRenderHeight()) : 0,
       focus === 'system');
@@ -681,6 +719,7 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
 
   const controller: OrbitSceneController = {
     scene,
+    setVisible(visible) { overlay.style.visibility = visible ? 'visible' : 'hidden'; },
     setQuality(level) { base.setQuality(level); belt.setQuality(level); },
     setMission(m) {
       mission = m;
@@ -698,7 +737,38 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
     },
     setClock(c) { Object.assign(clock, c); },
     setTime(nt) { t = Math.max(0, nt); },
-    setFocus(f) { startFocus(f); },
+    setFocus(f, immediate) { startFocus(f, immediate); },
+    acceptOrbitalHandoff(handoff: OrbitalHandoff) {
+      if (!tl || !probe) return;
+      t = Math.max(0, handoff.elapsedS);
+      updateBodies();
+      const state = stateAt(tl,t);
+      // A cena orbital usa uma origem heliocêntrica flutuante; reconstruímos o offset local
+      // da câmera em sua base radial/tangencial/normal em vez de copiar posições do solo.
+      const view = orbitalCamera(handoff.offsetRTN, handoff.fov);
+      const offset = fromOrbitalFrame(view.offset, swapV(state.r), swapV(state.v));
+      focus = 'probe';
+      origin.splice(0,3,...state.helio);
+      transition = null;
+      camera.target.setAll(0);
+      camera.lowerRadiusLimit = 3;
+      const up = Vector3.FromArray(fromOrbitalFrame(handoff.upRTN, swapV(state.r), swapV(state.v)));
+      if (up.lengthSquared() > 0.01 && up.asArray().every(Number.isFinite)) camera.upVector = up.normalize();
+      camera.setPosition(Vector3.FromArray(offset));
+      camera.fov = view.fov;
+      probe.setDeployment(Math.max(0, Math.min(1, handoff.deployment)));
+      if (handoff.deploying && handoff.deployment < 1) {
+        deployAnim = { from: handoff.deployment, t0: null };
+      }
+      framedKey = segmentKey();
+      // Uma pequena permanência no veículo, seguida da abertura gradual da vista orbital.
+      // O jogador pode selecionar outro foco a qualquer momento.
+      handoffDelayS = reduceMotion.matches ? null : 1.8;
+      if (reduceMotion.matches) startFocus('trajectory', true);
+      updateRevolution();
+      orientBodies();
+      updateScene();
+    },
     setScale(s) { scaleMode = s; },
     setProbe(installed, deployed, family) {
       probe?.dispose();
@@ -740,6 +810,10 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
       updateBodies();
       orientBodies();
       updateRevolution();
+      if (handoffDelayS !== null) {
+        handoffDelayS -= dt;
+        if (handoffDelayS <= 0) startFocus('trajectory');
+      }
       // Reenquadra a vista "Trajetória" quando a sonda muda de trecho (fase ou corpo central)
       if (tl && focus === 'trajectory' && !transition && segmentKey() !== framedKey) startFocus('trajectory');
       // Limites de zoom: não entrar nos corpos
@@ -748,6 +822,7 @@ export function createOrbitScene(engine: AbstractEngine): OrbitSceneController {
       if (!transition && camera.radius < camera.lowerRadiusLimit) camera.radius = camera.lowerRadiusLimit;
       updateScene();
       if (deployAnim !== null && probe) {
+        deployAnim.t0 ??= performance.now();
         const f = Math.min(1, deployAnim.from + (performance.now() - deployAnim.t0) / 8000);
         probe.setDeployment(f);
         if (f >= 1) deployAnim = null;

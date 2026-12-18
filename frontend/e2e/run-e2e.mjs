@@ -3,7 +3,7 @@
  * referência, do nome do jogador ao relatório final (órbita de estacionamento, volta completa, partida, separação,
  * manobras no instante calculado, vistas e escalas).
  * Uso: npm run build && npm run test:e2e   (sobe `vite preview` automaticamente)
- * Variáveis: E2E_URL (usar servidor já em execução), E2E_MISSION (padrão leo-climate), E2E_HEADED=1.
+ * Variáveis: E2E_URL (usar servidor já em execução), E2E_MISSION (padrão leo-climate), E2E_HEADED=1, E2E_FAST=1 (renderização por software).
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -30,8 +30,11 @@ if (!base) {
 }
 
 const errors = [];
-const browser = await chromium.launch({ headless: !process.env.E2E_HEADED, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+const browser = await chromium.launch({ headless: !process.env.E2E_HEADED, executablePath: process.env.E2E_CHROMIUM_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const fast = process.env.E2E_FAST === '1';
+const page = await browser.newPage({ viewport: fast ? { width: 1000, height: 680 } : { width: 1600, height: 900 }, reducedMotion: fast ? 'reduce' : 'no-preference' });
+page.setDefaultTimeout(90000);
+let handoff = null;
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (process.env.E2E_DEBUG && m.type() !== 'error') console.log(`  [${m.type()}] ${m.text()}`); });
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|\/api\//.test(m.text())) errors.push(`console: ${m.text()}`); });
@@ -88,6 +91,7 @@ try {
   await step('plataforma e verificações', async () => {
     await page.getByTestId('to-launch').click();
     await page.getByTestId('start-procedures').click();
+    if (fast) await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.waitForFunction(() => /PRONTO|HOLD/.test(document.querySelector('[data-testid="launch-state"]')?.textContent ?? ''), null, { timeout: 90000 });
     await shot('06-plataforma');
   });
@@ -113,6 +117,10 @@ try {
       await shot('08b-paineis-lancamento');
       if (await page.getByTestId('deploy-arrays').isVisible().catch(() => false)) throw new Error('botão de estender painéis continuou visível');
     }
+    if (/ÓRBITA/.test(st ?? '')) {
+      handoff = await page.evaluate(() => globalThis.__sceneManager.controller.captureOrbitalHandoff());
+      if (!handoff || !Number.isFinite(handoff.elapsedS) || !handoff.offsetRTN.every(Number.isFinite) || !handoff.upRTN.every(Number.isFinite)) throw new Error('handoff orbital inválido');
+    }
     await page.getByTestId('launch-continue').click();
   });
   const reachedOrbit = await page.getByTestId('ops-log').isVisible().catch(() => false);
@@ -137,6 +145,11 @@ try {
       await page.waitForFunction(() => Boolean(globalThis.__orbitView), null, { timeout: 30000 });
       await page.getByTestId('earth-orbit-phase').waitFor();
       const i0 = await orbit();
+      if (handoff) {
+        if (i0.t + 1e-6 < handoff.elapsedS) throw new Error('Relógio orbital voltou ao instante de inserção');
+        if (i0.deployment + 0.01 < handoff.deployment) throw new Error('Abertura da sonda regrediu durante o handoff');
+        console.log(`  handoff: ${handoff.elapsedS.toFixed(1)} s → ${i0.t.toFixed(1)} s, abertura ${i0.deployment.toFixed(2)}`);
+      }
       if (i0.markerMeshes !== 0) throw new Error(`há ${i0.markerMeshes} malhas marcadoras na cena (a esfera da sonda foi removida)`);
       if (i0.segmentId !== 'parking') throw new Error(`a missão começou fora da órbita de estacionamento (${i0.segmentId})`);
       // Altitude orbital sobre o raio equatorial da Terra (6.378,137 km, JPL)
@@ -145,9 +158,9 @@ try {
       if (hasDeparture && await page.getByTestId('command-departure').isEnabled()) throw new Error('partida liberada antes da primeira volta');
       if (hasDeparture && !i0.stackAttached) throw new Error('a sonda deveria estar acoplada ao estágio superior na órbita de estacionamento');
       await page.getByTestId('view-probe').click();
-      // A transição dura 1,4 s, mas no SwiftShader (1–3 FPS) só termina alguns quadros depois
-      await page.waitForFunction(() => globalThis.__orbitView.info().cameraDistanceM < 200, null, { timeout: 20000 }).catch(() => {});
-      await page.waitForTimeout(1000);
+      // Espera o enquadramento e a visibilidade do modelo no mesmo quadro, inclusive
+      // em GPUs de software onde a animação pode levar vários quadros de renderização.
+      await page.waitForFunction(() => { const i = globalThis.__orbitView.info(); return i.cameraDistanceM < 200 && i.probeModelVisible; }, null, { timeout: 45000 });
       const ip = await orbit();
       if (ip.cameraDistanceM > 200) throw new Error(`vista da sonda longe demais (${ip.cameraDistanceM.toFixed(0)} m)`);
       if (!ip.probeModelVisible) throw new Error('modelo 3D da sonda não está visível na vista da sonda');

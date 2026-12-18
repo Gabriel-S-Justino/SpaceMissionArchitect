@@ -23,6 +23,7 @@ import {
 import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
+import { intoOrbitalFrame, type OrbitalHandoff } from '../core/orbitalHandoff';
 import { thrustAtPressure } from '../propulsion/rocket';
 import { atmosphere } from '../atmosphere/us76';
 import { detachedDragFactor } from '../atmosphere/aerodynamics';
@@ -49,6 +50,7 @@ export const PAD_CAMERAS: PadCamera[] = ['overview', 'tracking', 'cinematic', 'e
 
 export interface LaunchPadController extends SceneController {
   bind(ctrl: LaunchController): void;
+  captureOrbitalHandoff(): OrbitalHandoff | null;
   setCamera(mode: PadCamera): void;
   /** Multiplica o zoom atual (>1 aproxima). */
   zoom(factor: number): void;
@@ -283,6 +285,8 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
   let coast: 'none' | 'orbit' | 'ballistic' = 'none';
   /** Estado do veículo depois do fim da simulação de subida (órbita ou queda balística). */
   let coastBody: DetachedBody | null = null;
+  let coastElapsedS = 0;
+  let handoff: OrbitalHandoff | null = null;
   let cinematicAlpha = -Math.PI / 1.6;
   let lastT = -1;
   /** Abertura dos painéis em andamento (fração inicial e início em relógio real; dura 8 s). */
@@ -394,8 +398,10 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
 
   const controller: LaunchPadController = {
     scene,
+    transitVehicle: vehicle,
     setQuality(level) { base.setQuality(level); exhausts.forEach((e) => e.fx.setQuality(level)); quality = level; },
     bind(c) {
+      if (ctrl === c) return;
       ctrl = c;
       lastT = -1;
       // Base e azimute a partir da inclinação de lançamento: a Terra embaixo da trajetória é a verdadeira
@@ -429,6 +435,25 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
       probeFocus = true;
       if (deployT === null && probe.deploymentFraction < 1) deployT = { from: probe.deploymentFraction, t0: performance.now() };
     },
+    captureOrbitalHandoff() {
+      if (handoff) return handoff;
+      if (ctrl?.snapshot().state !== 'orbit') return null;
+      const cam = scene.activeCamera!;
+      cam.computeWorldMatrix();
+      probe.root.computeWorldMatrix(true);
+      // O referencial RTN expressa a câmera relativamente à sonda, nunca em coordenadas
+      // absolutas da plataforma, que não existem no cenário heliocêntrico.
+      const offset = cam.globalPosition.subtract(probe.root.getAbsolutePosition());
+      const r = new Vector3(padPos.x, padPos.y + R_EARTH, padPos.z);
+      handoff = {
+        elapsedS: coastElapsedS,
+        offsetRTN: intoOrbitalFrame(offset.asArray() as [number,number,number], r.asArray() as [number,number,number], padVel.asArray() as [number,number,number]),
+        upRTN: intoOrbitalFrame(cam.getDirection(Vector3.Up()).asArray() as [number,number,number], r.asArray() as [number,number,number], padVel.asArray() as [number,number,number]),
+        fov: cam.fov,
+        deployment: probe.deploymentFraction, deploying: deployT !== null,
+      };
+      return handoff;
+    },
     cameraInfo() {
       const cam = scene.activeCamera!;
       const p = cam.globalPosition;
@@ -441,7 +466,7 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
       };
     },
     update(dt) {
-      if (!ctrl) return;
+      if (!ctrl || handoff) return;
       ctrl.tick(dt);
       const snap = ctrl.snapshot();
       const tel = snap.telemetry;
@@ -474,6 +499,7 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         simDt = dt * Math.max(1, snap.timeWarp);
         const body = coastBody!;
         const h = stepDetached(frame, body, simDt, rho);
+        if (coast === 'orbit') coastElapsedS += simDt;
         padPos.set(body.p.x, body.p.y, body.p.z);
         padVel.set(body.v.x, body.v.y, body.v.z);
         theta = Math.atan2(padPos.x, padPos.y + R_EARTH);

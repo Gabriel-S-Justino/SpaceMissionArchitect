@@ -21,7 +21,6 @@ type SortKey = 'relevancia' | 'massa' | 'custo' | 'energia' | 'nome';
 export function HangarScreen() {
   const campaign = useCampaign((s) => s.campaign)!;
   const missionId = campaign.missionId!;
-  const ctrl = useScene('probe-hangar-' + missionId, engine => createProbeHangarScene(engine, missionId));
   const install = useCampaign((s) => s.installComponent);
   const remove = useCampaign((s) => s.removeComponent);
   const setPropellant = useCampaign((s) => s.setPropellant);
@@ -39,6 +38,14 @@ export function HangarScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [arms, setArms] = useState<string[]>([]);
   const [viewMode, setView] = useState<'overview' | 'inspect' | 'reference' | 'deployed'>(() => campaign.spacecraft.installed.length ? 'overview' : 'reference');
+  const ctrl = useScene('probe-hangar-' + missionId, engine => {
+    const scene = createProbeHangarScene(engine, missionId);
+    scene.sync(campaign.spacecraft.installed);
+    scene.update?.(0);
+    scene.showReference(missionId);
+    scene.setView(viewMode);
+    return scene;
+  });
   const refView = viewMode === 'reference';
   const reference = NASA_MODELS[REFERENCE_SPACECRAFT[campaign.missionId!]];
   useEffect(() => { ctrl?.setView(viewMode); }, [ctrl, viewMode]);

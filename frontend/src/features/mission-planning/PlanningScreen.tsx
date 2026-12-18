@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useScene } from '../../components/useScene';
 import { fmtMs, SourceRef, Stat, StatusChip } from '../../components/ui';
 import { getMission, simulationConfig } from '../../engine/catalog';
@@ -22,7 +22,6 @@ function Slider({ label, unit, range, value, step = 1, onChange, testId, hint }:
 }
 
 export function PlanningScreen() {
-  const ctrl = useScene('orbit-planning', createOrbitScene);
   const campaign = useCampaign((s) => s.campaign)!;
   const update = useCampaign((s) => s.updatePlan);
   const goTo = useCampaign((s) => s.goTo);
@@ -34,8 +33,29 @@ export function PlanningScreen() {
   const profile = ctx.profile;
   // Prévia da trajetória física (inserção nominal); a construção espera os controles pararem de mexer
   const [trajNote, setTrajNote] = useState<string[]>([]);
+  const prepared = useRef<{ plan: MissionPlan; notes: string[] } | null>(null);
+  const ctrl = useScene('orbit-planning', engine => {
+    const scene = createOrbitScene(engine);
+    try {
+      const tl = missionTimeline(mission, plan, profile);
+      scene.setMission({ timeline: tl, vehicle: null, separationT: null });
+      scene.setClock({ running: false, holdAt: null });
+      scene.setTime(tl.departure ? tl.departure.t + 3600 : 0);
+      scene.setFocus('trajectory', true);
+      scene.update?.(0);
+      prepared.current = { plan, notes: tl.notes };
+    } catch (err) {
+      prepared.current = { plan, notes: [`Trajetória não calculada para estes parâmetros (${(err as Error).message}).`] };
+    }
+    return scene;
+  });
   useEffect(() => {
     if (!ctrl) return;
+    if (prepared.current?.plan === plan) {
+      setTrajNote(prepared.current.notes);
+      prepared.current = null;
+      return;
+    }
     const id = setTimeout(() => {
       try {
         const tl = missionTimeline(mission, plan, profile);

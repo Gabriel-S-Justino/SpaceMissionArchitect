@@ -33,7 +33,6 @@ const RESPONSE_LABEL: Record<string, string> = {
 const INSERTION_LABEL = { captured: 'órbita de destino', 'high-orbit': 'órbita alta', flyby: 'sobrevoo', none: 'em trânsito' } as const;
 
 export function OperationsScreen() {
-  const ctrl = useScene('orbit-ops', createOrbitScene);
   const campaign = useCampaign((s) => s.campaign)!;
   const recordManeuver = useCampaign((s) => s.recordManeuver);
   const recordEvent = useCampaign((s) => s.recordEvent);
@@ -87,23 +86,26 @@ export function OperationsScreen() {
   const [info, setInfo] = useState<OrbitInfo | null>(null);
   const [warp, setWarp] = useState<number | 'auto'>('auto');
   const [running, setRunning] = useState(true);
-  const clockStarted = useRef(false);
+  const preparedTimeline = useRef<MissionTimeline | null>(null);
+  const ctrl = useScene('orbit-ops', engine => {
+    const scene = createOrbitScene(engine);
+    scene.setMission({ timeline, vehicle: hasDeparture ? vehicle : null, separationT });
+    scene.setTime(campaign.opsClockS ?? 0);
+    scene.setProbe(campaign.spacecraft.installed, power.arraysDeployed || !power.hasSolarArrays, mission.id);
+    scene.setClock({ running: false });
+    scene.setFocus('trajectory', true);
+    scene.update?.(0);
+    preparedTimeline.current = timeline;
+    return scene;
+  });
 
   useEffect(() => {
-    if (!ctrl) return;
+    if (!ctrl || preparedTimeline.current === timeline) return;
     ctrl.setMission({ timeline, vehicle: hasDeparture ? vehicle : null, separationT });
-    if (!clockStarted.current) {
-      clockStarted.current = true;
-      ctrl.setTime(campaign.opsClockS ?? 0);
-      ctrl.setFocus('trajectory');
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctrl, timeline]);
-  // Sonda montada (mesmos componentes do hangar) em tamanho real
-  useEffect(() => {
-    if (ctrl) ctrl.setProbe(campaign.spacecraft.installed, power.arraysDeployed || !power.hasSolarArrays, mission.id);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctrl, campaign.spacecraft.installed, mission.id]);
+    preparedTimeline.current = timeline;
+  }, [ctrl, timeline, hasDeparture, vehicle, separationT]);
+  // A configuração da sonda é congelada depois do lançamento. Ela é construída no destino
+  // antes do primeiro quadro, mantendo a fração de abertura recebida no handoff orbital.
   useEffect(() => { ctrl?.setClock({ running: running && !pendingEvent, warp, holdAt: pendingHold?.t ?? null }); }, [ctrl, running, warp, pendingHold?.t, pendingEvent]);
   useEffect(() => {
     if (!ctrl) return;
@@ -111,7 +113,7 @@ export function OperationsScreen() {
     return () => clearInterval(id);
   }, [ctrl]);
   // Eventos da trajetória registrados quando o relógio passa por eles (volta completa medida pela posição)
-  const clockRef = useRef(0);
+  const clockRef = useRef(campaign.opsClockS ?? 0);
   useEffect(() => {
     if (!info) return;
     clockRef.current = info.t;
@@ -146,7 +148,7 @@ export function OperationsScreen() {
     return () => { delete (globalThis as { __orbitView?: unknown }).__orbitView; };
   }, [ctrl]);
   const commandDeparture = () => {
-    const t = info?.t ?? 0;
+    const t = info?.t ?? campaign.opsClockS ?? 0;
     setOpsClock(t, t);
     recordEvent({ t, phase: 'orbit', id: 'departure-command', label: 'Injeção de partida comandada: o estágio superior queima na próxima passagem pelo ponto de queima', severity: 'info' });
   };

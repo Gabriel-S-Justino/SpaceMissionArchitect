@@ -109,6 +109,7 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
   ];
   for (const m of mem.all()) { m.receiveShadows = true; shadows?.addShadowCaster(m); }
   let rocket: RocketModel | null = null;
+  let currentVehicle: string | null = null;
   let targetY = 30;
   let targetR = 140;
   // Enquadramento animado só durante a transição: depois o zoom e a rotação ficam com o jogador
@@ -126,6 +127,9 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
       if (Math.abs(targetR - camera.radius) < 0.5 && Math.abs(targetY - camera.target.y) < 0.1) framing = false;
     },
     showVehicle(vehicle) {
+      if (currentVehicle === vehicle.id) return;
+      const first = currentVehicle === null;
+      currentVehicle = vehicle.id;
       rocket?.dispose();
       rocket = buildRocket(scene, mats, vehicle);
       rocket.root.position.y = 2;
@@ -134,7 +138,8 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
       const h = rocket.height + 2;
       targetY = h * 0.5;
       targetR = Math.min(camera.upperRadiusLimit ?? Infinity, (h * 0.62) / Math.tan(camera.fov / 2));
-      framing = true;
+      framing = !first;
+      if (first) { camera.target.y = targetY; camera.radius = targetR; }
     },
     currentHeight: () => rocket?.height ?? 0,
     dispose() { rocket?.dispose(); scene.dispose(); },
@@ -177,10 +182,15 @@ export function createBriefingScene(engine: AbstractEngine, mission: MissionId):
     if (id) pickCb?.(id);
   });
   let view: 'overview' | 'inspect' = 'overview';
+  let lastInstalled: InstalledComponent[] | undefined;
+  let lastVehicle: LaunchVehicle | undefined;
   return {
     scene,
     setQuality: base.setQuality,
     setup(installed, vehicle) {
+      if (lastInstalled === installed && lastVehicle === vehicle) return;
+      lastInstalled = installed;
+      lastVehicle = vehicle;
       probe.rebuild(installed);
       probe.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
       rocket?.dispose();

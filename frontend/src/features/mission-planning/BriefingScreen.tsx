@@ -12,12 +12,16 @@ const GROUP_LABEL: Record<CheckGroup, string> = { financeira: 'Financeira', mass
 export function BriefingScreen() {
   const campaign = useCampaign((s) => s.campaign)!;
   const missionId = campaign.missionId!;
-  const ctrl = useScene('briefing-' + missionId, engine => createBriefingScene(engine, missionId));
   const token = useCampaign((s) => s.session.token);
   const runValidation = useCampaign((s) => s.runValidation);
   const goTo = useCampaign((s) => s.goTo);
   const mission = getMission(campaign.missionId!);
   const vehicle = findVehicle(campaign.vehicleId);
+  const ctrl = useScene('briefing-' + missionId, engine => {
+    const scene = createBriefingScene(engine, missionId);
+    scene.setup(campaign.spacecraft.installed, vehicle);
+    return scene;
+  });
   const [picked, setPicked] = useState<string | null>(null);
   const [server, setServer] = useState<{ state: 'idle' | 'ok' | 'mismatch' | 'offline'; text: string }>({ state: 'idle', text: '' });
 

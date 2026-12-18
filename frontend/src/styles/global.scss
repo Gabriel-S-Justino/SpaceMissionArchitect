@@ -173,8 +173,19 @@ a { color: var(--blue); }
   .mission-scroll .mission-grid, .mission-details { grid-template-columns: minmax(0, 1fr); }
 }
 
-.scene-transition { pointer-events: none; visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { .scene-transition { display: none; } }
+/* Escurecimento breve apenas na passagem física entre ambientes locais. */
+.canvas-busy { pointer-events: none; }
+.scene-curtain { position: fixed; inset: 0; background: #080c10; opacity: 0; pointer-events: none; z-index: 2; }
+.app-shell { transition: opacity 180ms ease; }
+.app-shell.in-transit { opacity: 0; }
+.transit-controls {
+  position: fixed; bottom: clamp(18px, 4vh, 48px); left: 50%; transform: translateX(-50%);
+  z-index: 8; max-width: calc(100vw - 24px); display: flex; gap: 14px; align-items: center;
+  padding: 10px 14px; border: 1px solid var(--panel-border); background: rgba(10,16,22,.9);
+  color: var(--white); font-size: 13px;
+}
+.transit-controls button { white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .app-shell { transition: none; } }
 
 /* A faixa central pertence à câmera; nenhum painel cobre o veículo por padrão. */
 .launch-layout {

@@ -114,7 +114,7 @@ function floorMarkings(scene: Scene, robotZones: Vector3[], robotR: number): Mes
   return plane;
 }
 
-export interface Hall { floor: Mesh; members: Members; updateHoist(dt: number): void; shadowCasters: Mesh[] }
+export interface Hall { floor: Mesh; members: Members; updateHoist(dt: number): void; setDoorOpen(fraction: number): void; shadowCasters: Mesh[] }
 
 /** Estrutura do high bay: piso, paredes, treliças, pilares, ponte rolante, portão, mezanino e utilidades. */
 export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZones: Vector3[], robotR: number): Hall {
@@ -147,7 +147,28 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
   }
   wall('wallLintel', HALL.doorW, H - HALL.doorH, HALL.doorH + (H - HALL.doorH) / 2, new Vector3(0, 0, D / 2), 0, wallHigh);
   // Portão vertical de painéis (fechado, vedado), batentes e guias
-  for (let k = 0; k < 8; k++) mem.block(new Vector3(0, 0.75 + k * 1.5, D / 2 - 0.15), new Vector3(HALL.doorW, 1.45, 0.18), 'doorPanel');
+  const doorPanels = Array.from({ length: 8 }, (_, k) => {
+    const panel = MeshBuilder.CreateBox(`integration-door-panel-${k}`, { width: HALL.doorW, height: 1.45, depth: 0.18 }, scene);
+    panel.position.set(0, 0.75 + k * 1.5, D / 2 - 0.15);
+    panel.material = mats.get('doorPanel'); panel.isPickable = false;
+    return panel;
+  });
+  // Antecâmara realmente modelada atrás do portão. As folhas recolhem acima da verga,
+  // simulando um portão seccional em vez de deixar a câmera atravessar uma parede.
+  const vestibule = MeshBuilder.CreateGround('door-vestibule', { width: HALL.doorW, height: 9 }, scene);
+  vestibule.position.z = D / 2 + 4.5; vestibule.material = mats.get('floorTile');
+  for (const sign of [-1,1]) wall(`vestibule-side-${sign}`, 9, 7, 3.5, new Vector3(sign*HALL.doorW/2,0,D/2+4.5), Math.PI/2, wallLow);
+  const vestibuleCeiling = MeshBuilder.CreateBox('vestibule-ceiling',{width:HALL.doorW,height:0.3,depth:9},scene);
+  vestibuleCeiling.position.set(0,7,D/2+4.5); vestibuleCeiling.material=mats.get('wallPanel');
+  const vestibuleEnd = wall('vestibule-end',HALL.doorW,7,3.5,new Vector3(0,0,D/2+9),0,wallHigh);
+  vestibuleEnd.material = mats.get('darkSteel');
+  const setDoorOpen = (fraction: number) => {
+    for (let k=0;k<doorPanels.length;k++) {
+      const panel = doorPanels[k]!;
+      panel.position.y = 0.75 + k*1.5 + HALL.doorH*Math.max(0,Math.min(1,fraction));
+      panel.setEnabled(panel.position.y < HALL.doorH+0.7);
+    }
+  };
   for (const s of [-1, 1]) mem.block(new Vector3(s * (HALL.doorW / 2 + 0.25), HALL.doorH / 2, D / 2 - 0.2), new Vector3(0.5, HALL.doorH, 0.5), 'darkSteel');
   mem.block(new Vector3(0, HALL.doorH + 0.3, D / 2 - 0.2), new Vector3(HALL.doorW + 1, 0.6, 0.5), 'darkSteel');
   // Chapas, travas e soleira do portão de vedação.
@@ -340,8 +361,8 @@ export function buildIntegrationHall(scene: Scene, mats: MaterialLibrary, robotZ
     mem.bar(new Vector3(W / 2 - 0.5, 7, z), new Vector3(W / 2 - 0.5, 1.2, z), 0.12, 0.08, 'galvanized');
     mem.block(new Vector3(W / 2 - 0.55, 1.1, z), new Vector3(0.25, 0.5, 0.4), 'paintedWhite');
   }
-  const shadowCasters = [...mem.all(), ...hoistParts];
-  return { floor, members: mem, updateHoist, shadowCasters };
+  const shadowCasters = [...mem.all(), ...hoistParts, ...doorPanels];
+  return { floor, members: mem, updateHoist, setDoorOpen, shadowCasters };
 }
 
 /** Equipamentos de integração e teste, posicionados por área de trabalho. Devolve as malhas (para sombras). */
