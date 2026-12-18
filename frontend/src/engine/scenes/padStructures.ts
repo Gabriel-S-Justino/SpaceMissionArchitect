@@ -303,7 +303,7 @@ function clampAt(scene: Scene, mats: MaterialLibrary, root: TransformNode, at: V
   return n;
 }
 
-export function buildPadComplex(scene: Scene, mats: MaterialLibrary, vehicleId: string, rocket: { height: number; diameter: number }, padH: number, opts: { markings?: boolean } = {}): PadComplex {
+export function buildPadComplex(scene: Scene, mats: MaterialLibrary, vehicleId: string, rocket: { height: number; diameter: number; boosterOffset?: number }, padH: number, opts: { markings?: boolean } = {}): PadComplex {
   const family = PAD_FAMILY[vehicleId] ?? 'fss-te';
   const coreR = CORE_R[vehicleId] ?? rocket.diameter / 2;
   const envR = rocket.diameter / 2;
@@ -422,7 +422,7 @@ export function buildPadComplex(scene: Scene, mats: MaterialLibrary, vehicleId: 
       lattice(m, v(-s * 3, 0, 0), 6, 8, towerH, { panel: 6, col: 0.6, brace: 0.3, mat: 'padGreen', deckEvery: 1 });
       for (let y = 8; y < towerH; y += 6) m.block(v(-s * 6.4, y, 0), v(1, 0.15, 6), 'grating');
       attach(m, node);
-      arms.push({ node, axis: 'z', max: s * 1.35 });
+      arms.push({ node, axis: 'z', max: -s * 1.35 });
     }
     clamps.push(((): TransformNode => {
       const yawNode = new TransformNode('cableMastYaw', scene);
@@ -464,7 +464,7 @@ export function buildPadComplex(scene: Scene, mats: MaterialLibrary, vehicleId: 
     mem.block(v((bw / 2 + hole.w / 2) / 2, by, 0), v(bw / 2 - hole.w / 2, bh, bd), 'padGrey');
     for (const s of [-1, 1]) mem.block(v(0, by, s * (bd / 2 + hole.d / 2) / 2), v(hole.w, bh, bd / 2 - hole.d / 2), 'padGrey');
     // Postes de apoio dos boosters (garras) e mastros umbilicais da cauda
-    for (const z of [-6.3, 6.3]) for (const k of [0, 1, 2, 3]) {
+    for (const z of [-(rocket.boosterOffset ?? 6.3), rocket.boosterOffset ?? 6.3]) for (const k of [0, 1, 2, 3]) {
       const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
       clamps.push(clampAt(scene, mats, root, v(Math.cos(a) * 2.2, deckY, z + Math.sin(a) * 2.2), a, 1.6, `post${z}${k}`));
     }
@@ -497,7 +497,8 @@ export function buildPadComplex(scene: Scene, mats: MaterialLibrary, vehicleId: 
     mem.block(v(s * (mw + hole) / 4, my, 0), v((mw - hole) / 2, mountH, mw), 'darkSteel');
     mem.block(v(0, my, s * (mw + hole) / 4), v(hole, mountH, (mw - hole) / 2), 'darkSteel');
   }
-  const cores = vehicleId === 'falcon-heavy' ? [-4.1, 0, 4.1] : [0];
+  const sideOffset = rocket.boosterOffset ?? 4.27;
+  const cores = vehicleId === 'falcon-heavy' ? [-sideOffset, 0, sideOffset] : [0];
   cores.forEach((cz, ci) => {
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + Math.PI / 4;

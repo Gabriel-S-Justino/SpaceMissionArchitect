@@ -79,14 +79,17 @@ export function LaunchScreen() {
   const finish = () => recordLaunch(ctrl.flightOutcome, ctrl.flightEvents, ctrl.activeEffects, ctrl.insertion);
   const newWindow = () => {
     recordEvent({ t: 0, phase: 'pad', id: `scrub-${window}`, label: 'Lançamento cancelado (scrub); nova janela agendada', severity: 'aviso' });
+    userCamera.current = false;
+    setCamera('overview');
+    setPaused(false);
     setWindow((w) => w + 1);
   };
   const tFmt = snap.state === 'countdown' || snap.state === 'checks' || snap.state === 'ready' || snap.state === 'hold'
     ? `T−${snap.countdownS.toFixed(1)} s` : `T+${tel.t.toFixed(1)} s`;
 
   return (
-    <>
-      <div className="panel" style={{ position: 'absolute', left: 14, top: 14, padding: '8px 12px', minWidth: 300 }}>
+    <div className="launch-layout">
+      <div className="launch-clock panel">
         <div className="small muted">{mission.code} · {vehicle.name}</div>
         <div className="mono" style={{ fontSize: 26, color: 'var(--amber)' }} data-testid="clock">{tFmt}</div>
         <div className="small" data-testid="launch-state" style={{ letterSpacing: '0.1em', color: snap.state === 'orbit' ? 'var(--green)' : ['aborted', 'failed'].includes(snap.state) ? 'var(--red)' : 'var(--white)' }}>{STATE_LABEL[snap.state]}</div>
@@ -94,7 +97,7 @@ export function LaunchScreen() {
         {snap.perfDegraded && <div className="small" style={{ color: 'var(--amber)' }}>Simulação mais lenta que o tempo real (física preservada)</div>}
       </div>
 
-      <div className="side-right panel" style={{ top: 14 }} aria-label="Telemetria">
+      <aside className="launch-telemetry panel" aria-label="Telemetria">
         <div className="panel-title"><h2>Centro de controle</h2></div>
         <div className="panel-body" style={{ flex: 1 }}>
           <dl className="kv">
@@ -130,9 +133,9 @@ export function LaunchScreen() {
             </>
           )}
         </div>
-      </div>
+      </aside>
 
-      <div className="terminal" ref={termRef} style={{ position: 'absolute', left: 14, bottom: 76, width: 'min(620px, calc(100vw - 420px))', height: 230, overflow: 'auto', padding: 10, borderRadius: 3 }} data-testid="terminal" aria-live="polite">
+      <div className="launch-log terminal" ref={termRef} data-testid="terminal" aria-live="polite">
         {snap.events.map((e, i) => (
           <div key={i} className={e.severity === 'critica' || e.severity === 'grave' ? 'bad' : e.severity === 'aviso' ? 'warn' : ''}>
             <span className="dim">[{e.t >= 0 ? `T+${e.t.toFixed(1).padStart(6, ' ')}` : ''}] {e.phase.toUpperCase().padEnd(8, ' ')}</span> {e.label}
@@ -140,8 +143,7 @@ export function LaunchScreen() {
         ))}
       </div>
 
-      <div className="bottom-bar">
-        <div className="panel" style={{ padding: 8, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
+      <div className="launch-controls panel">
           <button className="btn primary" disabled={!a.startProcedures} onClick={() => ctrl.startProcedures()} data-testid="start-procedures">Iniciar procedimentos</button>
           <button className="btn amber" disabled={!a.hold} onClick={() => ctrl.hold()} data-testid="hold">Hold</button>
           <button className="btn primary" disabled={!a.confirmLaunch} onClick={() => { userCamera.current = false; ctrl.confirmLaunch(); }} data-testid="confirm-launch" title={a.blocking ? 'Condição bloqueante ativa' : ''}>Confirmar lançamento</button>
@@ -160,8 +162,7 @@ export function LaunchScreen() {
           {snap.state === 'scrubbed' && <button className="btn amber" onClick={newWindow} data-testid="new-window">Nova janela</button>}
           {final && snap.state !== 'scrubbed' && <button className="btn primary" onClick={finish} data-testid="launch-continue">{snap.state === 'orbit' ? 'Separação: operar a sonda →' : 'Ver relatório →'}</button>}
           {snap.state === 'scrubbed' && <button className="btn" onClick={finish}>Encerrar campanha</button>}
-        </div>
       </div>
-    </>
+    </div>
   );
 }

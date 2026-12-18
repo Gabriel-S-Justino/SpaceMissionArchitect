@@ -29,6 +29,9 @@ type Listener = (s: EngineStatus) => void;
 class SceneManagerImpl {
   private engine: AbstractEngine | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private outgoingCanvas: HTMLCanvasElement | null = null;
+  private dissolve: Animation | null = null;
+  private revealNextFrame = false;
   private current: SceneController | null = null;
   private currentKey = '';
   private listeners = new Set<Listener>();
@@ -39,10 +42,11 @@ class SceneManagerImpl {
   private pending: { key: string; factory: SceneFactory<SceneController>; resolve: (c: SceneController | null) => void } | null = null;
   status: EngineStatus = { backend: 'pending', contextLost: false, fps: 60, quality: 2, loading: false, degraded: false };
 
-  async attach(canvas: HTMLCanvasElement, gpuCanvas: HTMLCanvasElement): Promise<void> {
+  async attach(canvas: HTMLCanvasElement, gpuCanvas: HTMLCanvasElement, outgoingCanvas: HTMLCanvasElement): Promise<void> {
     if (this.canvas === canvas) return;
     if (this.canvas) this.detach();
     this.canvas = canvas;
+    this.outgoingCanvas = outgoingCanvas;
     const token = ++this.attachToken;
     this.setStatus({ backend: 'pending', contextLost: false });
     let engine: AbstractEngine | undefined;
@@ -103,6 +107,7 @@ class SceneManagerImpl {
       if (!ctrl || this.status.contextLost) return;
       if (!this.status.loading) ctrl.update?.(Math.min(0.1, elapsed));
       ctrl.scene.render();
+      if (this.revealNextFrame) this.revealScene();
       this.monitorPerformance(Math.min(1, elapsed));
     });
     this.setStatus({ backend, quality: 2, degraded: false, fps: 60 });
@@ -143,8 +148,6 @@ class SceneManagerImpl {
       return this.current as T;
     }
     const token = ++this.loadToken;
-    const duration = this.current && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 240 : 0;
-    const revealAt = performance.now() + duration;
     this.setStatus({ loading: true });
     let incoming: T | undefined;
     let readyTimer = 0;
@@ -161,14 +164,11 @@ class SceneManagerImpl {
           }, 20000);
         }),
       ]);
-      const remaining = revealAt - performance.now();
-      if (remaining > 0 && token === this.loadToken) {
-        await new Promise<void>(resolve => window.setTimeout(resolve, remaining));
-      }
       if (token !== this.loadToken) return null;
       incoming.setQuality?.(this.status.quality);
       const previous = this.current;
       const ready = incoming;
+      if (previous) this.captureScene(previous);
       this.current = ready;
       this.currentKey = key;
       incoming = undefined;
@@ -185,11 +185,56 @@ class SceneManagerImpl {
     }
   }
 
+  /** Congela o último quadro apenas no momento da troca, sem manter dois engines ou render loops. */
+  private captureScene(previous: SceneController): void {
+    const outgoing = this.outgoingCanvas;
+    const source = this.engine?.getRenderingCanvas();
+    if (!outgoing || !source || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.clearDissolve();
+    try {
+      const context = outgoing.getContext('2d');
+      if (!context || !source.width || !source.height) return;
+      const scale = Math.min(1, 1600 / Math.max(source.width, source.height));
+      outgoing.width = Math.max(1, Math.round(source.width * scale));
+      outgoing.height = Math.max(1, Math.round(source.height * scale));
+      // O buffer WebGL pode ser descartado após a composição. Capture no mesmo turno do render.
+      previous.scene.render();
+      context.drawImage(source, 0, 0, outgoing.width, outgoing.height);
+      outgoing.style.visibility = 'visible';
+      this.revealNextFrame = true;
+    } catch {
+      this.clearDissolve();
+    }
+  }
+
+  private revealScene(): void {
+    this.revealNextFrame = false;
+    const outgoing = this.outgoingCanvas;
+    if (!outgoing) return;
+    const animation = outgoing.animate([
+      { opacity: 1, transform: 'scale(1)', filter: 'blur(0px)' },
+      { opacity: 0, transform: 'scale(1.06)', filter: 'blur(5px)' },
+    ], { duration: 560, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
+    this.dissolve = animation;
+    animation.onfinish = () => { if (this.dissolve === animation) this.clearDissolve(); };
+  }
+
+  private clearDissolve(): void {
+    this.revealNextFrame = false;
+    this.dissolve?.cancel();
+    this.dissolve = null;
+    if (!this.outgoingCanvas) return;
+    this.outgoingCanvas.style.visibility = 'hidden';
+    this.outgoingCanvas.width = 1;
+    this.outgoingCanvas.height = 1;
+  }
+
   get controller(): SceneController | null { return this.current; }
   get key(): string { return this.currentKey; }
 
   clear(): void {
     this.loadToken++;
+    this.clearDissolve();
     this.current?.dispose();
     this.current = null;
     this.currentKey = '';
@@ -204,6 +249,7 @@ class SceneManagerImpl {
     this.engine?.dispose();
     this.engine = null;
     this.canvas = null;
+    this.outgoingCanvas = null;
   }
 
   subscribe(l: Listener): () => void {

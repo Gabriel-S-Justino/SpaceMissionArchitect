@@ -75,12 +75,15 @@ function Screen() {
 export function App() {
   const gpuCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const outgoingRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<EngineStatus>(sceneManager.status);
   const stage = useCampaign(s => s.campaign?.stage ?? 'identification');
   const notice = useCampaign((s) => s.notice);
   const dismiss = useCampaign((s) => s.dismissNotice);
   useEffect(() => {
-    if (canvasRef.current && gpuCanvasRef.current) void sceneManager.attach(canvasRef.current, gpuCanvasRef.current);
+    if (canvasRef.current && gpuCanvasRef.current && outgoingRef.current) {
+      void sceneManager.attach(canvasRef.current, gpuCanvasRef.current, outgoingRef.current);
+    }
     const unsub = sceneManager.subscribe(setStatus);
     return () => { unsub(); sceneManager.detach(); };
   }, []);
@@ -93,7 +96,7 @@ export function App() {
     <ErrorBoundary>
       <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
       <canvas ref={gpuCanvasRef} className="render-canvas" style={{ visibility: "hidden" }} aria-hidden="true" />
-      <div className="scene-transition" data-loading={status.loading} aria-hidden="true" />
+      <canvas className="render-canvas scene-transition" ref={outgoingRef} aria-hidden="true" />
       {status.loading && <div className="loading-bar" role="progressbar" aria-label={`Preparando ${STAGE_LABEL[stage]}`} />}
       <div className="app-shell">
         <TopBar />

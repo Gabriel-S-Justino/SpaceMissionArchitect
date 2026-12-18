@@ -58,6 +58,7 @@ export interface RocketModel {
   unitOffsets: Map<TransformNode, Vector3>;
   height: number;
   diameter: number;
+  boosterOffset?: number;
   dispose(): void;
 }
 
@@ -328,7 +329,7 @@ export function buildRocket(scene: Scene, mats: MaterialLibrary, vehicle: Launch
   };
 
   return {
-    root, groups, payload, fairing, fairingHalves, fairingEnvelope, enginePoints, cameraMounts, units, unitOffsets, height: y, diameter: Math.max(...spec.segments.map(s => s.dia), spec.fairing?.dia ?? 0,
+    root, groups, payload, fairing, fairingHalves, fairingEnvelope, enginePoints, cameraMounts, units, unitOffsets, height: y, boosterOffset: spec.boosters?.offset, diameter: Math.max(...spec.segments.map(s => s.dia), spec.fairing?.dia ?? 0,
       spec.boosters ? 2 * spec.boosters.offset + spec.boosters.dia : 0),
     dispose() { root.dispose(false, false); },
   };

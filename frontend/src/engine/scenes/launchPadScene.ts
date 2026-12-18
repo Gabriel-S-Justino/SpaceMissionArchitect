@@ -18,7 +18,7 @@
  */
 import {
   Axis, Color3, Color4, Constants, type AbstractEngine, Matrix, MeshBuilder, type ShaderMaterial,
-  Space, StandardMaterial, TransformNode, UniversalCamera, Vector3,
+  Quaternion, Space, StandardMaterial, TransformNode, UniversalCamera, Vector3,
 } from '@babylonjs/core';
 import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
@@ -230,10 +230,15 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
 
 
   // ── Câmeras ──
-  const groundCamPad = new Vector3(-420, PAD_H + 4, -560);
+  const frameHeight = Math.max(rocket.height, towerH);
+  const groundCamPad = new Vector3(frameHeight * 1.8, pad.deckY + frameHeight * 0.66, frameHeight * 2.35);
+  const padTarget = new Vector3(0, pad.deckY + frameHeight * 0.48, 0);
+  const padFov = 2 * Math.atan(frameHeight * 0.88 / Vector3.Distance(groundCamPad, padTarget));
   const groundCam = new UniversalCamera('cam-ground', groundCamPad.clone(), scene);
   groundCam.minZ = 2;
   groundCam.maxZ = FAR;
+  groundCam.setTarget(padTarget);
+  groundCam.fov = padFov;
   const mountedCam = (name: string, parent: TransformNode) => {
     const c = new UniversalCamera(name, Vector3.Zero(), scene);
     c.parent = parent;
@@ -247,7 +252,10 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
   };
   const downCam = mountedCam('cam-external-down', rocket.cameraMounts.down);
   const upCam = mountedCam('cam-external-up', rocket.cameraMounts.up);
-  for (const c of [groundCam, downCam, upCam]) {
+  const transferCam = new UniversalCamera('cam-transfer', Vector3.Zero(), scene);
+  transferCam.rotationQuaternion = Quaternion.Identity();
+  transferCam.maxZ = FAR;
+  for (const c of [groundCam, downCam, upCam, transferCam]) {
     c.inputs.clear();
     try { pipeline?.addCamera(c); } catch { /* sem pós-processamento */ }
   }
@@ -268,7 +276,6 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
   const frame: PadFrame = { mu: MU_EARTH, radius: R_EARTH, rate: OMEGA_EARTH * Math.cos((28.5 * Math.PI) / 180) };
   const rho = (h: number) => atmosphere(Math.max(0, h)).densityKgM3;
   let armsRetract = 0;
-  let clampsOpen = 0;
   let tilt = 0;
   /** Posição do nó de voo no referencial da plataforma (m, float64) e velocidade nesse referencial. */
   const padPos = new Vector3(0, restY, 0);
@@ -307,13 +314,29 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
     for (const l of scene.lights) if (!l.parent && l !== sun && 'position' in l) (l as unknown as { position: Vector3 }).position.subtractInPlace(rel);
   };
 
-  const activate = (m: PadCamera) => {
-    const cam = m === 'overview' ? groundCam : m === 'externalDown' ? downCam : m === 'externalUp' ? upCam : arc;
-    if (scene.activeCamera !== cam) {
-      if (scene.activeCamera === arc) arc.detachControl();
-      scene.activeCamera = cam;
-      if (cam === arc && canvas) arc.attachControl(canvas, true);
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const cameraFor = (m: PadCamera) => m === 'overview' ? groundCam : m === 'externalDown' ? downCam : m === 'externalUp' ? upCam : arc;
+  let transfer: { position: Vector3; rotation: Quaternion; fov: number; startedAt: number } | null = null;
+  const destinationPosition = Vector3.Zero(), destinationRotation = Quaternion.Identity();
+
+  const activate = (m: PadCamera, animate = false) => {
+    const target = cameraFor(m);
+    const previous = scene.activeCamera;
+    if (previous === target && !animate) { transfer = null; return; }
+    if (previous === arc) arc.detachControl();
+    if (animate && previous && !reduceMotion.matches) {
+      const position = Vector3.Zero(), rotation = Quaternion.Identity();
+      previous.getWorldMatrix().decompose(undefined, rotation, position);
+      transfer = { position: position.addInPlace(origin), rotation, fov: previous.fov, startedAt: performance.now() };
+      transferCam.position.copyFrom(position).subtractInPlace(origin);
+      transferCam.rotationQuaternion!.copyFrom(rotation);
+      transferCam.fov = previous.fov;
+      scene.activeCamera = transferCam;
+      return;
     }
+    transfer = null;
+    scene.activeCamera = target;
+    if (target === arc && canvas) arc.attachControl(canvas, true);
   };
 
   const onWheel = (ev: WheelEvent) => {
@@ -385,15 +408,18 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
       frame.rate = OMEGA_EARTH * Math.cos((incl * Math.PI) / 180);
     },
     setCamera(m) {
+      if (mode === m) return;
+      const animate = (mode === 'overview' || mode === 'tracking' || mode === 'cinematic')
+        && (m === 'overview' || m === 'tracking' || m === 'cinematic');
       mode = m;
       zoomF = 1;
+      activate(m, animate);
       if (m === 'tracking') {
         // Com a sonda em foco: à frente dela (eixo do veículo), um pouco de lado, para ver os painéis de frente
         arc.alpha = probeFocus ? 0.45 : -Math.PI / 2.2;
         arc.beta = probeFocus ? 1.2 : 1.3;
       }
       if (m === 'cinematic') { cinematicAlpha = arc.alpha; arc.beta = 1.62; }
-      activate(m);
     },
     zoom(f) { zoomF = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoomF * f)); },
     resetZoom() { zoomF = 1; },
@@ -492,11 +518,14 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         exhausts.forEach((e) => e.fx.stop());
       }
 
-      // Preparação: braços recolhem e garras liberam somente no lançamento
-      if (['countdown', 'ignition', 'flight', 'orbit'].includes(snap.state)) armsRetract = Math.min(1, armsRetract + dt * 0.4);
-      arms.forEach((a) => applyMover(a, armsRetract));
-      if (tel.phase === 'liftoff' || alt > 1) clampsOpen = Math.min(1, clampsOpen + dt * 2);
-      clampNodes.forEach((c) => (c.rotation.x = clampsOpen * 0.8));
+      // O hold devolve os braços ao veículo. As garras liberam com a decolagem e o curso
+      // acompanha a altura mesmo quando a escala de tempo avança vários passos num quadro.
+      const armsTarget = snap.state === 'countdown' ? Math.min(1, (10 - snap.countdownS) / 3)
+        : tel.altitudeM > 0 || ['ignition', 'flight', 'orbit'].includes(snap.state) ? 1 : 0;
+      armsRetract += Math.max(-dt * 0.7, Math.min(dt * 0.7, armsTarget - armsRetract));
+      const clampTravel = Math.min(1, alt / 2.5);
+      arms.forEach(a => applyMover(a, armsRetract));
+      clampNodes.forEach(c => { c.rotation.x = 0.8 * clampTravel; });
 
       // Separação de estágios sincronizada com os eventos da simulação: o estágio mantém a velocidade
       // do veículo, recebe um empurrão para trás pelo eixo e fica para trás porque o resto continua acelerando
@@ -546,7 +575,7 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         if (fl.stage) {
           const { p, v } = fl.body;
           const descending = p.x * v.x + (p.y + frame.radius) * v.y + p.z * v.z < 0;
-          fl.stage.coat(height, Math.hypot(v.x, v.y, v.z), descending);
+          fl.stage.coat(height, v, descending, simDt);
         }
         fl.node.position.set(fl.body.p.x, fl.body.p.y, fl.body.p.z);
         fl.node.rotate(fl.axis, fl.spin * simDt, Space.LOCAL);
@@ -555,7 +584,7 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
 
       // Pluma: empuxo e pressão ambiente vindos da simulação
       const visualAlt = coast === 'none' ? alt : Math.max(0, Math.hypot(padPos.x, padPos.y + frame.radius, padPos.z) - frame.radius);
-      ascentSheath(visualAlt, Math.hypot(padVel.x, padVel.y, padVel.z), coast === 'ballistic' && padVel.y < 0);
+      ascentSheath(visualAlt, padVel, coast === 'ballistic' && padVel.y < 0, simDt);
       const atm = atmosphere(alt);
       const pressureRatio = atm.pressurePa / 101325;
       const activeGroups = groupForStage(tel.stageIndex);
@@ -588,11 +617,15 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
       if (mode === 'overview') {
         // Câmera de rastreio de longo alcance: fixa no solo, aponta para o foguete e fecha o zoom com a distância
         groundCam.position.copyFrom(groundCamPad).subtractInPlace(origin);
-        const aim = center.add(new Vector3((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2, 0));
+        const lift = Math.min(1, alt / Math.max(150, frameHeight * 2));
+        const eased = lift * lift * (3 - 2 * lift);
+        const aim = Vector3.Lerp(padTarget.subtract(origin), center, eased);
+        aim.addInPlaceFromFloats((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2, 0);
         groundCam.setTarget(aim);
-        const dist = Vector3.Distance(groundCam.position, center);
-        const frameH = Math.max(rocket.height * 1.6, alt < 200 ? towerH * 2.2 : 0);
-        groundCam.fov = Math.max(0.0015, Math.min(1.2, (2 * Math.atan(frameH / 2 / dist)) / zoomF));
+        const dist = Vector3.Distance(groundCam.position, aim);
+        const trackFov = 2 * Math.atan(rocket.height * 0.8 / dist);
+        const targetFov = (padFov + (trackFov - padFov) * eased) / zoomF;
+        groundCam.fov = Math.max(0.0015, Math.min(1.2, targetFov));
         // Plano próximo proporcional à distância quando o campo de visão é estreito (só o foguete aparece):
         // a resolução de profundidade cai com z²/near, e com near = 2 m as peças do foguete a 100 km de
         // distância disputavam profundidade entre si
@@ -617,6 +650,20 @@ export function createLaunchPadScene(engine: AbstractEngine, vehicle: LaunchVehi
         cam.fov = Math.max(0.25, Math.min(1.6, 1.25 / zoomF));
         cam.rotation.z = (Math.random() - 0.5) * shake * 0.02;
         cam.rotation.x = (Math.random() - 0.5) * shake * 0.02;
+      }
+
+      if (transfer) {
+        const target = cameraFor(mode);
+        target.getViewMatrix(true);
+        target.getWorldMatrix().decompose(undefined, destinationRotation, destinationPosition);
+        const t = Math.min(1, (performance.now() - transfer.startedAt) / 950);
+        const eased = t * t * (3 - 2 * t);
+        Vector3.LerpToRef(transfer.position, destinationPosition.addInPlace(origin), eased, transferCam.position);
+        transferCam.position.subtractInPlace(origin);
+        Quaternion.SlerpToRef(transfer.rotation, destinationRotation, eased, transferCam.rotationQuaternion!);
+        transferCam.fov = transfer.fov + (target.fov - transfer.fov) * eased;
+        transferCam.minZ = target.minZ;
+        if (t === 1) activate(mode);
       }
 
       if (deployT !== null) {

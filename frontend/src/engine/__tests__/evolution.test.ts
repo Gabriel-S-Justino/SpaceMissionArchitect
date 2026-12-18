@@ -62,6 +62,9 @@ describe('integração da evolução do simulador', () => {
     expect(dynamicPressure(1.225, 100)).toBeCloseTo(6125);
     expect(atmosphericAppearance(8000, 310, false).compression).toBeGreaterThan(0.2);
     expect(atmosphericAppearance(80000, 310, false).compression).toBeLessThan(0.01);
+    expect(atmosphericAppearance(12000, 850, false).wake).toBeGreaterThan(0.3);
+    expect(atmosphericAppearance(100000, 850, false).wake).toBeLessThan(0.01);
+    expect(atmosphericAppearance(0, 0, false).wake).toBe(0);
     expect(atmosphericAppearance(36000, 2400, true).heating).toBeGreaterThan(0.1);
     expect(atmosphericAppearance(36000, 2400, false).heating).toBe(0);
     expect(atmosphericAppearance(180000, 2400, true).heating).toBeLessThan(0.001);

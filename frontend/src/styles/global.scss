@@ -173,9 +173,40 @@ a { color: var(--blue); }
   .mission-scroll .mission-grid, .mission-details { grid-template-columns: minmax(0, 1fr); }
 }
 
-.scene-transition {
-  position: fixed; inset: 0; pointer-events: none;
-  background: #070d15; opacity: 0; transition: opacity 440ms ease-out;
+.scene-transition { pointer-events: none; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .scene-transition { display: none; } }
+
+/* A faixa central pertence à câmera; nenhum painel cobre o veículo por padrão. */
+.launch-layout {
+  position: absolute;
+  inset: var(--gutter);
+  display: grid;
+  grid-template-columns: clamp(150px, 22vw, 275px) minmax(0, 1fr) clamp(165px, 23vw, 300px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  pointer-events: none;
 }
-.scene-transition[data-loading='true'] { opacity: 0.94; transition-duration: 220ms; }
-@media (prefers-reduced-motion: reduce) { .scene-transition { transition: none; } }
+.launch-layout > * { pointer-events: auto; min-width: 0; }
+.launch-clock { grid-column: 1; grid-row: 1; align-self: start; padding: 8px 12px; }
+.launch-log {
+  grid-column: 1; grid-row: 2; align-self: end;
+  max-height: min(29vh, 235px); overflow: auto; padding: 9px; border-radius: 3px;
+  overflow-wrap: anywhere; font-size: 11px;
+}
+.launch-log:empty { display: none; }
+.launch-telemetry {
+  grid-column: 3; grid-row: 1 / 3; min-height: 0;
+  display: flex; flex-direction: column;
+}
+.launch-controls {
+  grid-column: 1 / -1; grid-row: 3; max-height: 33dvh; overflow: auto;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px;
+}
+@media (max-width: 680px) {
+  .launch-layout { inset: 6px; gap: 4px; grid-template-columns: minmax(110px, 28vw) minmax(0, 1fr) minmax(112px, 29vw); }
+  .launch-clock { padding: 6px; }
+  .launch-telemetry .panel-title { padding: 6px; }
+  .launch-telemetry .panel-title h2 { font-size: 12px; }
+  .launch-telemetry .panel-body { padding: 6px; }
+  .launch-telemetry .kv { font-size: 10px; }
+}

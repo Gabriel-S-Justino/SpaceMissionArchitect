@@ -10,4 +10,4 @@ Referências de direção e método: [SpaceEngine](https://spaceengine.org/) e [
 
 ## Troca de etapa
 
-A vista anterior permanece visível durante a preparação da nova cena. O escurecimento cobre a troca, e a nova vista entra gradualmente após ficar pronta. A simulação da cena anterior fica suspensa durante a preparação. Se uma solicitação mais recente chegar, somente a cena correspondente a ela é exibida. A preferência por movimento reduzido elimina a duração da transição.
+A vista anterior permanece visível durante a preparação da nova cena. Na troca, o último quadro se dissolve com uma aproximação leve enquanto a nova vista já está sendo desenhada. As câmeras gerais da plataforma interpolam posição, rotação e campo de visão ao mudar de enquadramento. A simulação da cena anterior fica suspensa durante a preparação. Se uma solicitação mais recente chegar, somente a cena correspondente a ela é exibida. A preferência por movimento reduzido elimina a duração da transição.

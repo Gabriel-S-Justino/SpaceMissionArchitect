@@ -31,6 +31,37 @@ describe('complexo de lançamento por família', () => {
     scene.dispose();
   });
 
+  it('afasta os dois pórticos Soyuz do eixo durante todo o movimento', () => {
+    const { scene, pad } = build('soyuz');
+    for (const arm of pad.arms) {
+      let previous = 0;
+      for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+        applyMover(arm, fraction);
+        const top = Vector3.TransformCoordinates(new Vector3(0, pad.towerH / 2, 0), arm.node.computeWorldMatrix(true));
+        expect(Math.abs(top.x)).toBeGreaterThan(previous);
+        previous = Math.abs(top.x);
+      }
+    }
+    scene.dispose();
+  });
+
+  it.each(['falcon-heavy', 'sls'])('%s: garras laterais alinhadas aos propulsores', (id) => {
+    const { scene, rocket, pad } = build(id);
+    const centers = new Map<number, number[]>();
+    pad.root.computeWorldMatrix(true);
+    for (const clamp of pad.clamps) {
+      const clampWorld = clamp.getAbsolutePosition();
+      const key = Math.round(clampWorld.x / rocket.boosterOffset!);
+      centers.set(key, [...(centers.get(key) ?? []), clampWorld.x]);
+    }
+    for (const side of [-1, 1]) {
+      const xs = centers.get(side)!;
+      expect(xs).toHaveLength(4);
+      expect(xs.reduce((a, b) => a + b, 0) / xs.length).toBeCloseTo(side * rocket.boosterOffset!, 5);
+    }
+    scene.dispose();
+  });
+
   it.each(VEHICLES)('%s: partes móveis giram só em torno do próprio eixo e terminam no ângulo máximo', (id) => {
     const { scene, pad } = build(id);
     for (const m of pad.arms) {
