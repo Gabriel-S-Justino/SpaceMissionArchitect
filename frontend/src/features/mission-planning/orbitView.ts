@@ -69,6 +69,7 @@ export async function resolveTimeline(input: TimelineInput, signal?: AbortSignal
   try {
     worker = new Worker(new URL('./orbital.worker.ts', import.meta.url), { type: 'module' });
   } catch {
+    signal?.throwIfAborted();
     return remember(key, buildTimeline(input));
   }
   let abort: () => void = () => {};
@@ -76,6 +77,10 @@ export async function resolveTimeline(input: TimelineInput, signal?: AbortSignal
     const result = await new Promise<MissionTimeline>((resolve, reject) => {
       abort = () => reject(signal?.reason);
       signal?.addEventListener('abort', abort);
+      if (signal?.aborted) {
+        abort();
+        return;
+      }
       worker.onmessage = ({ data }) => data.timeline ? resolve(data.timeline) : reject(new Error(data.error));
       worker.onmessageerror = () => reject(new Error('Resposta orbital inválida.'));
       worker.onerror = event => {
