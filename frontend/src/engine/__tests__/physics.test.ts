@@ -101,7 +101,7 @@ describe('mecânica orbital', () => {
 });
 
 describe('propagação numérica', () => {
-  it('RK4 conserva a energia de uma órbita circular em 10 períodos (erro < 1e-6)', () => {
+  it('RK4 preserva o raio de uma órbita circular em 10 períodos (erro < 1e-6)', () => {
     const mu = BODIES.earth.mu;
     const r = BODIES.earth.radius + 500e3;
     const y0 = stateAtPeriapsis(mu, r, r, 97);

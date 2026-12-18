@@ -35,7 +35,7 @@ Todas as grandezas internas estão em SI (m, kg, s, N, J, W). Conversões para k
 - **Lua**: cônicas ajustadas (patched conics) da órbita de estacionamento até a esfera de influência lunar, v∞ na chegada e Δv de inserção (LOI) para órbita circular.
 - **Júpiter**: Hohmann heliocêntrica Terra→Júpiter, v∞ de chegada, Δv de captura no perijove para o período escolhido (efeito Oberth incluído). A **janela** usa longitudes médias J2000 do JPL (órbitas circulares e coplanares) para medir o erro de fase da data escolhida; a opção ΔV-EGA acrescenta o laço de ~2 anos e uma DSM.
 - **Desorbitação** no fim da vida (LEO): queima retrógrada para perigeu de 50 km.
-- **Integrador n-corpos RK4** (`engine/physics/integrator.ts`): testado (conservação de energia em 10 órbitas), disponível para propagação, mas as fases de cruzeiro do jogo usam as soluções analíticas acima.
+- **Integrador n-corpos RK4** (`engine/physics/integrator.ts`): disponível para propagação e testado em órbita de dois corpos; não é o integrador da ascensão e não é usado nas fases de cruzeiro, que usam as soluções analíticas acima. `propagate` aceita duração finita não negativa, passo finito positivo e intervalo de amostragem inteiro positivo seguro. Amostra o instante inicial e cada N passos; o passo final é reduzido para chegar à duração sem ultrapassá-la e só é amostrado se corresponder ao intervalo escolhido. A função rejeita quantidade de passos que não seja um inteiro seguro; não impõe um orçamento prático de processamento. A gravitação pontual continua singular em colisões e o chamador deve evitá-las.
 
 ## Trajetória da missão (rodada 4) — `engine/orbital-mechanics/missionTrajectory.ts`
 

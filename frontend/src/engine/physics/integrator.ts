@@ -43,17 +43,28 @@ export function nBodyDerivative(central: number, perturbers: PointMass[] = []): 
   };
 }
 
-/** Propaga um estado 3D e devolve amostras [t, x, y, z]. */
+/**
+ * Propaga um estado 3D e devolve [t, x, y, z] no passo inicial e a cada
+ * `sampleEvery` passos. O último passo é reduzido quando necessário para não
+ * ultrapassar durationS; ele só é amostrado se respeitar esse intervalo.
+ */
 export function propagate(f: Derivative, y0: Float64Array, durationS: number, dt: number, sampleEvery = 1): number[][] {
+  if (!Number.isFinite(durationS) || durationS < 0) throw new RangeError('durationS deve ser finita e não negativa');
+  if (!Number.isFinite(dt) || dt <= 0) throw new RangeError('dt deve ser finito e positivo');
+  if (!Number.isSafeInteger(sampleEvery) || sampleEvery <= 0) throw new RangeError('sampleEvery deve ser um inteiro positivo seguro');
+  // A razão pode arredondar para zero mesmo com duração positiva subnormal.
+  const steps = durationS === 0 ? 0 : Math.max(1, Math.ceil(durationS / dt));
+  if (!Number.isSafeInteger(steps)) throw new RangeError('quantidade de passos excede o limite seguro');
   const out: number[][] = [];
   let y = y0;
   let t = 0;
-  let i = 0;
-  const steps = Math.ceil(durationS / dt);
-  for (; i <= steps; i++) {
+  for (let i = 0; i <= steps; i++) {
     if (i % sampleEvery === 0) out.push([t, y[0]!, y[1]!, y[2]!]);
-    y = rk4Step(f, t, y, dt);
-    t += dt;
+    // Arredondamentos na divisão podem superestimar a contagem em um passo.
+    if (i === steps || t >= durationS) break;
+    const nextT = Math.min(durationS, (i + 1) * dt);
+    y = rk4Step(f, t, y, nextT - t);
+    t = nextT;
   }
   return out;
 }
