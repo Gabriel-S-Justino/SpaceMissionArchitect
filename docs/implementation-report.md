@@ -1,5 +1,13 @@
 # Auditoria e evolução incremental
 
+## Rodada Rust/WASM — 18/12/2026 (em andamento)
+
+Base: `f1a6b3d` na branch `Main`. A aplicação continua usando TypeScript e Worker para trajetórias interplanetárias; o experimento Rust/WASM não é distribuído. A comparação medida e a decisão provisória estão em [benchmarks](performance-benchmarks.md) e [ADR 0001](adr/0001-lambert-wasm.md). O integrador RK4 independente ganhou validação de parâmetros, passo final limitado e testes de invariantes; o cancelamento durante a criação do Worker ganhou testes. A duração máxima prática do integrador e singularidades gravitacionais continuam sem proteção completa.
+
+Nesta rodada foram executados 238 testes frontend, 39 testes backend com SQLite e três testes Rust experimentais, além de lint e build frontend. Auditorias npm e pip das dependências atualizadas não reportaram vulnerabilidades conhecidas na data da consulta. O backend atualizado ainda precisa ser testado com PostgreSQL e Vercel. O workflow novo ainda não tem execução confirmada. Os fluxos terrestres e lunares chegaram a relatório, mas seus testes de navegador falharam por mensagens de inicialização WebGPU em renderização por software; validação multiplataforma, E2E completo das três missões e deploy permanecem pendentes. Este estado não aprova a publicação nem encerra a migração solicitada.
+
+## Rodada anterior
+
 Base auditada: a628ce275b790bf1bb910189041cd82935f5bd50 (Main). O diretório de trabalho inicial continha somente um Git vazio. O checkout foi baixado para a pasta SpaceMissionArchitect dentro dele.
 
 | Prioridade | Achado e causa | Critério |

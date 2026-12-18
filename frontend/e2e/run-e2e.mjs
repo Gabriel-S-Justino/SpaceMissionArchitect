@@ -19,18 +19,36 @@ mkdirSync(artifacts, { recursive: true });
 const mission = process.env.E2E_MISSION ?? 'leo-climate';
 
 let server = null;
+let browser = null;
 let base = process.env.E2E_URL;
+try {
 if (!base) {
   base = 'http://127.0.0.1:4173';
   server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', '4173', '--strictPort'], { cwd: join(here, '..'), stdio: 'pipe', detached: true });
   await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('vite preview não iniciou')), 30000);
-    server.stdout.on('data', (d) => { if (String(d).includes('4173')) { clearTimeout(t); resolve(); } });
+    let stderr = '';
+    const cleanup = () => {
+      clearTimeout(t);
+      server.stdout.off('data', onData);
+      server.off('error', onError);
+      server.off('exit', onExit);
+    };
+    const onData = d => { if (String(d).includes('4173')) { cleanup(); resolve(); } };
+    const onError = error => { cleanup(); reject(error); };
+    const onExit = (code, signal) => {
+      cleanup();
+      reject(new Error(`vite preview encerrou (${signal ?? code}): ${stderr.trim()}`));
+    };
+    const t = setTimeout(() => { cleanup(); reject(new Error('vite preview não iniciou')); }, 30000);
+    server.stderr.on('data', d => { stderr = (stderr + String(d)).slice(-4000); });
+    server.stdout.on('data', onData);
+    server.once('error', onError);
+    server.once('exit', onExit);
   });
 }
 
 const errors = [];
-const browser = await chromium.launch({ headless: !process.env.E2E_HEADED, executablePath: process.env.E2E_CHROMIUM_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+browser = await chromium.launch({ headless: !process.env.E2E_HEADED, executablePath: process.env.E2E_CHROMIUM_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const fast = process.env.E2E_FAST === '1';
 const page = await browser.newPage({ viewport: fast ? { width: 1000, height: 680 } : { width: 1600, height: 900 }, reducedMotion: fast ? 'reduce' : 'no-preference' });
 page.setDefaultTimeout(90000);
@@ -46,7 +64,6 @@ const step = async (name, fn) => {
 };
 const shot = (n) => page.screenshot({ path: join(artifacts, `${n}.png`) });
 
-try {
   await step('abrir a aplicação', async () => { await page.goto(base); await page.getByTestId('player-name').waitFor(); });
   await step('nome só com espaços é rejeitado', async () => {
     await page.getByTestId('player-name').fill('   ');
@@ -123,7 +140,8 @@ try {
     }
     await page.getByTestId('launch-continue').click();
   });
-  const reachedOrbit = await page.getByTestId('ops-log').isVisible().catch(() => false);
+  const reachedOrbit = await page.getByTestId('ops-log').waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false);
+  if (!reachedOrbit) throw new Error('A missão não atingiu operações orbitais; o fluxo completo não foi validado.');
   if (reachedOrbit) {
     const answer = async () => {
       const btn = page.locator('[data-testid^="resp-"]').first();
@@ -295,7 +313,9 @@ try {
   if (errors.length) throw new Error(`erros no console:\n${errors.join('\n')}`);
   console.log('E2E concluído sem erros.');
 } finally {
-  await browser.close();
-  // encerra o grupo inteiro (npx + vite), senão a porta fica ocupada
-  if (server) { try { process.kill(-server.pid); } catch { server.kill(); } }
+  try { if (browser) await browser.close(); }
+  finally {
+    // encerra o grupo inteiro (npx + vite), senão a porta fica ocupada
+    if (server) { try { process.kill(-server.pid); } catch { server.kill(); } }
+  }
 }
