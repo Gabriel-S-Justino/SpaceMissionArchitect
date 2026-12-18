@@ -43,6 +43,8 @@ jobs:
         with:
           toolchain: 1.85.1
           targets: wasm32-unknown-unknown
+          components: rustfmt
+      - run: rustfmt --check frontend/experiments/orbital/core.rs
       - run: rustc --test frontend/experiments/orbital/core.rs -o /tmp/orbital-tests && /tmp/orbital-tests
       - run: rustc --target wasm32-unknown-unknown --crate-type cdylib -O -C strip=symbols frontend/experiments/orbital/core.rs -o /tmp/orbital.wasm
       - run: node -e "const fs=require('fs'); const bytes=fs.readFileSync('/tmp/orbital.wasm'); if (!WebAssembly.validate(bytes)) process.exit(1);"
