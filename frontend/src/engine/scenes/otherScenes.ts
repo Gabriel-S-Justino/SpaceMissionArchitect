@@ -8,6 +8,7 @@ import {
 import type { LaunchVehicle, MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
+import { guardArcCamera, applyCameraSafety, maxArcRadius, fitCameraFov, fitRocketFov, rocketHangarEnvelope, briefingEnvelope } from '../core/cameraSafety';
 import { loadNasaModel } from '../entities/nasaModels';
 import { ProbeModel } from '../entities/probeModel';
 import { CrewKit, createWorker, type Worker } from '../entities/humans';
@@ -75,9 +76,13 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
   const H = Math.ceil(maxHeightM * 1.18);
   const base = createBaseScene(engine, { clear: new Color4(0.05, 0.06, 0.07, 1), target: new Vector3(0, 30, 0), radius: 140, alpha: -Math.PI / 2.3, beta: 1.32, maxZ: 6000, exposure: 1.15, environment: 'hangar', environmentIntensity: 0.8 });
   const { scene, mats, camera, shadows } = base;
-  buildHangar(base, { width: 120, depth: 140, height: H, bays: 7, withCrane: true, doorSide: 'back' });
+  const width = 120, depth = 140;
+  buildHangar(base, { width, depth, height: H, bays: 7, withCrane: true, doorSide: 'back' });
   camera.lowerRadiusLimit = 20;
   camera.upperRadiusLimit = H * 2.2;
+  const volume = rocketHangarEnvelope(width, depth, H);
+  const baseFov = camera.fov;
+  guardArcCamera(scene, camera, volume);
   // Transportador (berço com rodados) e torre de integração treliçada com plataformas de trabalho em balanço,
   // escada, guarda-corpos e umbilicais: o veículo fica na vertical ao lado da torre, como num prédio de
   // integração vertical (referência: VAB / prédios de integração de lançadores, docs/visual-references.md)
@@ -112,6 +117,7 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
   let currentVehicle: string | null = null;
   let targetY = 30;
   let targetR = 140;
+  let framedHeight = 0;
   // Enquadramento animado só durante a transição: depois o zoom e a rotação ficam com o jogador
   // (antes o raio era forçado a cada quadro e a roda do mouse não tinha efeito)
   let framing = false;
@@ -123,8 +129,12 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
       if (!framing) return;
       const k = Math.min(1, dt * 2.5);
       camera.target.y += (targetY - camera.target.y) * k;
-      camera.radius += (targetR - camera.radius) * k;
-      if (Math.abs(targetR - camera.radius) < 0.5 && Math.abs(targetY - camera.target.y) < 0.1) framing = false;
+      const safeRadius = Math.min(targetR, maxArcRadius(camera, volume));
+      camera.radius += (safeRadius - camera.radius) * k;
+      applyCameraSafety(camera);
+      const fov = Math.max(fitCameraFov(targetR, camera.radius, baseFov), fitRocketFov(framedHeight, camera, baseFov));
+      camera.fov += (fov - camera.fov) * k;
+      if (Math.abs(safeRadius - camera.radius) < 0.5 && Math.abs(targetY - camera.target.y) < 0.1 && Math.abs(fov - camera.fov) < 0.01) framing = false;
     },
     showVehicle(vehicle) {
       if (currentVehicle === vehicle.id) return;
@@ -137,9 +147,14 @@ export function createRocketHangarScene(engine: AbstractEngine, maxHeightM: numb
       // Enquadramento automático: o foguete inteiro cabe no campo de visão vertical
       const h = rocket.height + 2;
       targetY = h * 0.5;
-      targetR = Math.min(camera.upperRadiusLimit ?? Infinity, (h * 0.62) / Math.tan(camera.fov / 2));
+      framedHeight = h;
+      targetR = Math.min(camera.upperRadiusLimit ?? Infinity, (h * 0.62) / Math.tan(baseFov / 2));
       framing = !first;
-      if (first) { camera.target.y = targetY; camera.radius = targetR; }
+      if (first) {
+        camera.target.y = targetY; camera.radius = targetR;
+        applyCameraSafety(camera);
+        camera.fov = Math.max(fitCameraFov(targetR, camera.radius, baseFov), fitRocketFov(h, camera, baseFov));
+      }
     },
     currentHeight: () => rocket?.height ?? 0,
     dispose() { rocket?.dispose(); scene.dispose(); },
@@ -157,7 +172,11 @@ export interface BriefingController extends SceneController {
 export function createBriefingScene(engine: AbstractEngine, mission: MissionId): BriefingController {
   const base = createBaseScene(engine, { clear: new Color4(0.03, 0.04, 0.05, 1), target: new Vector3(0, 2, 0), radius: 16, alpha: -Math.PI / 2.1, beta: 1.25, maxZ: 3000, environment: 'hangar', environmentIntensity: 0.8 });
   const { scene, mats, camera, shadows } = base;
-  const floor = MeshBuilder.CreateGround('floor', { width: 200, height: 200 }, scene);
+  const floorSize = 200;
+  const floor = MeshBuilder.CreateGround('floor', { width: floorSize, height: floorSize }, scene);
+  const baseFov = camera.fov;
+  camera.lowerRadiusLimit = 4;
+  guardArcCamera(scene, camera, briefingEnvelope(floorSize));
   floor.material = mats.get('concrete');
   floor.receiveShadows = true;
   const ring = MeshBuilder.CreateTorus('ring', { diameter: 7, thickness: 0.05, tessellation: 64 }, scene);
@@ -184,6 +203,13 @@ export function createBriefingScene(engine: AbstractEngine, mission: MissionId):
   let view: 'overview' | 'inspect' = 'overview';
   let lastInstalled: InstalledComponent[] | undefined;
   let lastVehicle: LaunchVehicle | undefined;
+  const frameOverview = () => {
+    camera.setTarget(new Vector3(8, Math.max(3, (rocket?.height ?? 10) * 0.25), 12));
+    const desired = Math.max(40, (rocket?.height ?? 30) * 1.3);
+    camera.radius = desired;
+    applyCameraSafety(camera);
+    camera.fov = fitCameraFov(desired, camera.radius, baseFov);
+  };
   return {
     scene,
     setQuality: base.setQuality,
@@ -200,12 +226,12 @@ export function createBriefingScene(engine: AbstractEngine, mission: MissionId):
         rocket.root.position = new Vector3(24, 0, 30);
         rocket.root.getChildMeshes().forEach((m) => { m.isPickable = false; shadows?.addShadowCaster(m); });
       }
-      if (view === 'overview') { camera.setTarget(new Vector3(8, Math.max(3, (rocket?.height ?? 10) * 0.25), 12)); camera.radius = Math.max(40, (rocket?.height ?? 30) * 1.3); }
+      if (view === 'overview') frameOverview();
     },
     setView(v) {
       view = v;
-      if (v === 'inspect') { camera.setTarget(new Vector3(0, 0.8 + probe.height / 2, 0)); camera.radius = 9; camera.beta = 1.2; }
-      else { camera.setTarget(new Vector3(8, Math.max(3, (rocket?.height ?? 10) * 0.25), 12)); camera.radius = Math.max(40, (rocket?.height ?? 30) * 1.3); }
+      if (v === 'inspect') { camera.setTarget(new Vector3(0, 0.8 + probe.height / 2, 0)); camera.radius = 9; camera.beta = 1.2; camera.fov = baseFov; applyCameraSafety(camera); }
+      else frameOverview();
     },
     onPick(cb) { pickCb = cb; },
     highlight(componentId) {

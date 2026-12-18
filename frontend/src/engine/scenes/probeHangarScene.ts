@@ -12,6 +12,7 @@ import { CrewKit, createWorker, type Worker } from '../entities/humans';
 import type { MissionId } from '../../types/catalog';
 import type { InstalledComponent } from '../../types/campaign';
 import type { SceneController } from '../core/SceneManager';
+import { guardArcCamera, probeHangarEnvelope } from '../core/cameraSafety';
 import { getComponent } from '../catalog';
 import { loadNasaModel, REFERENCE_SPACECRAFT, type NasaModelId } from '../entities/nasaModels';
 import { ProbeModel } from '../entities/probeModel';
@@ -57,23 +58,8 @@ export function createProbeHangarScene(engine: AbstractEngine, mission: MissionI
   camera.upperRadiusLimit = 31;
   // Abaixo do horizonte a câmera atravessaria o piso
   camera.upperBetaLimit = Math.PI / 2 - 0.02;
-  // A câmera fica dentro do prédio: alvo (inclusive com pan) limitado à área útil e raio encurtado quando a
-  // posição sairia pelas paredes, pelo teto ou pelo piso (antes um raio de 30 m mostrava o lado de fora da parede)
-  const inner = { x: HALL.width / 2 - 1, z: HALL.depth / 2 - 1, y: HALL.height - 1 };
-  scene.onBeforeRenderObservable.add(() => {
-    const t = camera.target;
-    t.x = Math.max(-inner.x + 4, Math.min(inner.x - 4, t.x));
-    t.z = Math.max(-inner.z + 4, Math.min(inner.z - 4, t.z));
-    t.y = Math.max(0.5, Math.min(8, t.y));
-    const sb = Math.sin(camera.beta);
-    const dx = Math.cos(camera.alpha) * sb, dz = Math.sin(camera.alpha) * sb, dy = Math.cos(camera.beta);
-    let r = camera.radius;
-    if (dx) r = Math.min(r, ((dx > 0 ? inner.x : -inner.x) - t.x) / dx);
-    if (dz) r = Math.min(r, ((dz > 0 ? inner.z : -inner.z) - t.z) / dz);
-    if (dy > 0) r = Math.min(r, (inner.y - t.y) / dy);
-    else if (dy < 0) r = Math.min(r, (t.y - 0.3) / -dy);
-    if (r < camera.radius) camera.radius = Math.max(camera.lowerRadiusLimit ?? 1, r);
-  });
+  // Compartilha o confinamento com o hangar de lançadores e o briefing.
+  guardArcCamera(scene, camera, probeHangarEnvelope(HALL.width, HALL.depth, HALL.height));
 
   // Dolly de integração (laranja, como na referência do Amazônia-1) com rodízios travados, sapatas de
   // nivelamento e o suporte cônico que recebe o anel de interface da sonda

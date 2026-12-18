@@ -33,6 +33,27 @@ try {
     await page.waitForFunction(k=>globalThis.__sceneManager?.key===k&&!globalThis.__sceneManager.status.loading,key,{timeout:90000});
     assert.equal(await page.evaluate(()=>globalThis.__sceneManager.engine.scenes.length),1,'cena temporária ou antiga vazou');
   };
+  const checkBounds=async(name,bounds,stress=false)=>{
+    const result=await page.evaluate(async ({bounds,stress})=>{
+      const scene=globalThis.__sceneManager.controller.scene;
+      const camera=scene.activeCamera;
+      const safe=()=>{const [x,y,z]=camera.position.asArray();return x>=bounds[0]&&x<=bounds[1]&&y>=bounds[2]&&y<=bounds[3]&&z>=bounds[4]&&z<=bounds[5];};
+      const original={alpha:camera.alpha,beta:camera.beta,radius:camera.radius};
+      const positions=[camera.position.asArray()];
+      let ok=safe();
+      const nextFrame=()=>new Promise(resolve=>scene.onAfterRenderObservable.addOnce(resolve));
+      if(stress){
+        for(const [alpha,beta] of [[0,1.32],[Math.PI,1.4],[-Math.PI/2,1.4],[Math.PI/2,0.15]]){
+          camera.alpha=alpha;camera.beta=beta;camera.radius=10000;
+          await nextFrame();positions.push(camera.position.asArray());ok=ok&&safe();
+        }
+        Object.assign(camera,original);await nextFrame();ok=ok&&safe();
+      }
+      return {ok,positions};
+    },{bounds,stress});
+    assert(result.ok,`${name}: câmera fora dos limites ${JSON.stringify(result.positions)}`);
+    console.log(`✓ ${name}: câmera confinada${stress?' após zoom e rotação extremos':''}`);
+  };
   const observe=async(kind,name)=>{
     await page.waitForFunction(k=>globalThis.__sceneManager?.transitionInfo?.kind===k,kind);
     await page.waitForFunction(()=>globalThis.__sceneManager.transitionInfo?.phase==='transit');
@@ -55,10 +76,16 @@ try {
   await page.getByTestId('confirm-mission').click();
   await observe('arrival','01-chegada');
   await stable('probe-hangar-leo-climate');
+  await checkBounds('Hangar da sonda',[-20,20,0,18,-25,25],true);
   await page.getByTestId('apply-suggestion').click();
   await page.getByTestId('to-vehicle').click();
   await observe('corridor','02-corredor');
   await stable('rocket-hangar');
+  await checkBounds('Hangar do lançador',[-60,60,0,143,-70,70],true);
+  await page.getByTestId('vehicle-starship').click();
+  await page.waitForFunction(()=>globalThis.__sceneManager.controller.currentHeight()>100);
+  await checkBounds('Starship',[-60,60,0,143,-70,70],true);
+  await page.screenshot({path:join(evidence,'02b-starship.png')});
   await page.getByTestId('vehicle-falcon-9').click();
   await page.getByTestId('select-vehicle').click();
   await page.getByTestId('to-planning').click();
@@ -67,6 +94,7 @@ try {
   await page.getByTestId('to-briefing').click();
   await page.getByTestId('skip-transition').click();
   await stable('briefing-leo-climate');
+  await checkBounds('Briefing',[-100,100,0,155,-100,100],true);
   assert.equal(await page.getByTestId('scene-transition').count(),0);
   console.log('✓ Pular percurso limpa a transição e mantém o destino');
   await page.getByTestId('to-launch').click();

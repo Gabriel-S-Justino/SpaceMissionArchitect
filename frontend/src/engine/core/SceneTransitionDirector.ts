@@ -2,6 +2,7 @@ import { ArcRotateCamera, type Camera, type Scene, Quaternion, UniversalCamera, 
 import type { TransitionPortal } from './SceneManager';
 import { type TransitScene } from '../scenes/transitScene';
 import { smootherStep, transitFrame, type TransitionPlan } from './transitionPlan';
+import { applyCameraSafety } from './cameraSafety';
 
 /** Move a câmera renderizada de verdade, sem alterar coordenadas do cenário ou a física. */
 class CameraDolly {
@@ -19,6 +20,7 @@ class CameraDolly {
   constructor(private readonly scene: Scene, private readonly portal?: TransitionPortal, entering = false) {
     this.camera = scene.activeCamera;
     const camera = this.camera;
+    if (camera instanceof ArcRotateCamera) applyCameraSafety(camera);
     this.radius = camera instanceof ArcRotateCamera ? camera.radius : 0;
     this.alpha = camera instanceof ArcRotateCamera ? camera.alpha : 0;
     this.position = camera?.position.clone() ?? Vector3.Zero();
@@ -57,6 +59,7 @@ class CameraDolly {
       // Pequeno arco ao redor do alvo; mantém o foco e respeita o limite de zoom do ambiente.
       this.camera.radius = this.radius * (1 - 0.12 * q);
       this.camera.alpha = this.alpha + 0.11 * q;
+      applyCameraSafety(this.camera);
     } else if (this.camera instanceof UniversalCamera && !this.camera.parent) {
       this.camera.position.copyFrom(this.position).addInPlace(this.forward.scale(2.4*q));
       this.camera.fov = this.fov * (1 - 0.06*q);
@@ -69,7 +72,7 @@ class CameraDolly {
       this.transfer.dispose(); this.transfer=null;
       this.portal?.setOpen(0);
     }
-    if (this.camera instanceof ArcRotateCamera) { this.camera.radius=this.radius; this.camera.alpha=this.alpha; }
+    if (this.camera instanceof ArcRotateCamera) { this.camera.radius=this.radius; this.camera.alpha=this.alpha; applyCameraSafety(this.camera); }
     else if (this.camera instanceof UniversalCamera && !this.camera.parent) {
       this.camera.position.copyFrom(this.position); this.camera.fov=this.fov;
     }

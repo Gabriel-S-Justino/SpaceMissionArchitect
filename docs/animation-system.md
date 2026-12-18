@@ -43,3 +43,18 @@ continuam a propagação, sem reconstruir a sonda.
 - `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`
 - `npm run test:e2e:transitions` (Chromium, movimento real, descarte, cancelamento, redução de movimento)
 - `npm run test:e2e` (fluxo integral da missão); `E2E_CHROMIUM_PATH` permite um Chromium instalado no ambiente.
+
+### Confinamento e colisão da câmera
+
+O `cameraSafety.ts` restringe câmeras orbitais de ambientes terrestres locais ao envelope do
+prédio ou do piso, depois da atualização dos inputs e antes da renderização. O hangar de sondas,
+o de lançadores e o briefing usam o mesmo mecanismo; o diretor também aplica a restrição ao
+movimentar e restaurar a câmera. O enquadramento do lançador aumenta o campo de visão quando
+não é possível recuar sem atravessar paredes. O hangar possui parede traseira e teto explícitos.
+
+O transporte percorre a faixa livre entre fachadas e anexos. O detector verifica o segmento entre
+quadros contra caixas delimitadoras expandidas de estruturas estáticas e elementos móveis, evitando
+que uma câmera atravesse uma parede fina em baixa taxa de quadros. São limites conservadores de
+geometria, não simulação física de colisão com cada peça ou pessoa. As vistas exteriores e orbitais
+não recebem limites de ambientes internos. Os testes exercitam todos os lançadores, rota/reverso,
+18.018 amostras de percurso e alterações extremas de alvo, rotação e zoom.

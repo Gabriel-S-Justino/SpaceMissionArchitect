@@ -242,7 +242,8 @@ try {
         if (/^(loi|joi)$/.test(id) && at.attitude !== 'retrograde') throw new Error(`${id}: atitude ${at.attitude}, esperada retrógrada`);
         console.log(`  ${id}: relógio parado em t = ${(at.t / 86400).toFixed(2)} dias, trecho "${at.segmentLabel}", altitude ${(at.altitudeM / 1000).toFixed(0)} km sobre ${at.centerName}, atitude ${at.attitude}`);
         // Δv cobrado = o calculado pela trajetória (o orçado é só referência)
-        const dvText = await page.getByTestId(`dv-calc-${id}`).textContent().catch(() => null);
+        const dvLocator = page.getByTestId(`dv-calc-${id}`);
+        const dvText = await dvLocator.count() ? await dvLocator.textContent() : null;
         const calc = dvText ? Number(/trajetória: ([\d.]+)/.exec(dvText)?.[1]) : NaN;
         await b.click();
         await page.waitForTimeout(1000);

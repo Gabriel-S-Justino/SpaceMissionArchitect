@@ -8,6 +8,7 @@ import { environmentCube } from './environment';
 import { terrainTextures } from './terrain';
 import { buildRocket } from '../entities/rocketModel';
 import { smootherStep, type TransitionPlan } from '../core/transitionPlan';
+import { TransitCameraSafety } from '../core/cameraSafety';
 
 export interface TransitScene {
   scene: Scene;
@@ -64,10 +65,11 @@ export function createTransitScene(engine: AbstractEngine, plan: TransitionPlan,
     green.diffuseTexture=terrain.albedo; green.diffuseColor=Color3.White();
     green.bumpTexture=terrain.normal; terrain.water.dispose();
   }
+  const collisionMeshes: Mesh[] = [];
   const box = (name: string, x: number, y: number, z: number, w: number, h: number, d: number, material: Material) => {
     const m = MeshBuilder.CreateBox(name, {width:w,height:h,depth:d}, scene);
     m.position.set(x,y,z); m.material = material; m.isPickable = false;
-    m.receiveShadows=true; return m;
+    m.receiveShadows=true; collisionMeshes.push(m); return m;
   };
   let doors: ReturnType<typeof box>[] = [];
   let rocket: ReturnType<typeof buildRocket> | undefined;
@@ -209,6 +211,11 @@ export function createTransitScene(engine: AbstractEngine, plan: TransitionPlan,
     }
   }
   if (shadow) for (const mesh of scene.meshes) if (!/site-terrain|transit-sky|service-road|marking|road-edge|road-shoulder/.test(mesh.name)) shadow.addShadowCaster(mesh as Mesh);
+  // A geometria sólida está registrada uma vez; portas e transportador são atualizados no quadro.
+  const moving = collisionMeshes.filter(m => doors.includes(m) || m === carrier || (!!carrier && m.parent === carrier));
+  const fixed = collisionMeshes.filter(m => !moving.includes(m));
+  const safety = new TransitCameraSafety(fixed, moving);
+  const candidate = new Vector3();
   function sample(progress: number) {
     const p = smootherStep(progress);
     if (exterior) {
@@ -217,14 +224,22 @@ export function createTransitScene(engine: AbstractEngine, plan: TransitionPlan,
       if(carrier) carrier.position.z=35+95*q;
       const z = 17+145*q;
       const h = rocket && !horizontal ? Math.min(rocket.height*0.43,34) : rocket ? 9 : 3.2;
-      camera.position.set(rocket ? -38-8*Math.sin(Math.PI*q) : -9+4*Math.sin(Math.PI*q),h,z);
-      camera.setTarget(rocket ? new Vector3(0,horizontal ? 4 : rocket.height*0.48,carrier!.position.z+7) : new Vector3(0,4,z+30*dir));
+      // Faixa livre entre as fachadas (x <= -44) e os anexos (x >= -34,5).
+      // Mantém vários metros de folga, inclusive nos percursos de retorno.
+      candidate.set(rocket ? -38-2*Math.sin(Math.PI*q) : -9+4*Math.sin(Math.PI*q),h,z);
+      safety.move(candidate, camera.position);
+      const look = rocket ? new Vector3(0,horizontal ? 4 : rocket.height*0.48,carrier!.position.z+7) : new Vector3(0,4,z+30*dir);
+      // TargetCamera.setTarget desloca a posição em 1 mm se ambos têm Z idêntico.
+      // Ajustamos o alvo (não a câmera já aprovada pelo detector de obstáculos).
+      if (look.z === camera.position.z) look.z += 0.001;
+      camera.setTarget(look);
     } else {
       const q = plan.reverse ? 1-p : p;
       const z = 3+44*q;
       const open = smootherStep((progress-0.06)/0.29);
       doors.forEach((door,i)=> { door.position.x=(i===0?-1:1)*(1.55+3.3*open); });
-      camera.position.set(0.38*Math.sin(Math.PI*q),1.75+0.28*Math.sin(Math.PI*q),z);
+      candidate.set(0.38*Math.sin(Math.PI*q),1.75+0.28*Math.sin(Math.PI*q),z);
+      safety.move(candidate, camera.position);
       camera.setTarget(new Vector3(0,2.25,z+(plan.reverse?-10:10)));
       const fixture=Math.round(z/6)*6;
       lamps.forEach((light,i)=>light.position.z=fixture+(i-1)*6+2);

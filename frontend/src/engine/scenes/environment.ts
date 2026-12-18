@@ -169,13 +169,16 @@ export function buildHangar(base: BaseScene, o: HangarOptions): { floor: Mesh; l
     [new Vector3(-o.width / 2, o.height / 2, 0), o.depth, Math.PI / 2],
     [new Vector3(o.width / 2, o.height / 2, 0), o.depth, -Math.PI / 2],
   ];
-  if (o.doorSide !== 'back') walls.push([new Vector3(0, o.height / 2, -o.depth / 2), o.width, Math.PI]);
+  // O portão cenográfico está na face +Z; a face oposta também deve fechar o galpão.
+  walls.push([new Vector3(0, o.height / 2, -o.depth / 2), o.width, Math.PI]);
   walls.forEach(([pos, w, rot], i) => {
     const wall = MeshBuilder.CreatePlane(`wall${i}`, { width: w, height: o.height, sideOrientation: Mesh.DOUBLESIDE }, scene);
     wall.position = pos;
     wall.rotation.y = rot;
     wall.material = wallMat;
   });
+  const roof = MeshBuilder.CreatePlane('hangar-ceiling', { width: o.width, height: o.depth, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  roof.rotation.x = Math.PI / 2; roof.position.y = o.height; roof.material = wallMat; roof.isPickable = false;
   // Portão de grandes dimensões com abertura para o exterior
   const doorW = o.width * 0.38, doorH = o.height * 0.7;
   const doorZ = o.doorSide === 'back' ? o.depth / 2 - 0.05 : 0;
