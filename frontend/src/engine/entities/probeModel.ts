@@ -40,6 +40,36 @@ function tag(mesh: Mesh, instanceId: string, componentId: string): Mesh {
   return mesh;
 }
 
+// Coordenadas locais em metros, uma estação por instância. A face +Z aponta ao nadir.
+type Stations = Record<string, [number, number, number][]>;
+const STATIONS: Record<MissionId, Stations> = {
+  'leo-climate': {
+    'imager-multispectral': [[0,.49,.8]], 'sounder-ir-mw': [[0,1.13,.8]],
+    'radiometer-erb': [[-.14,1.73,.8]], 'xband-tx': [[.27,1.73,.8]],
+    'battery-liion': [[-.23,.57,-.8]], 'reaction-wheels': [[.2,1.12,-.8]],
+    'magnetorquers': [[0,1.87,-.8]], gyroscopes: [[-.28,1.12,-.8]],
+    'obc-moderate': [[-.21,1.59,-.8]], heaters: [[.22,1.59,-.8]],
+    radiators: [[-.608,.92,0]],
+  },
+  'lunar-he3': {
+    'neutron-spectrometer': [[-.51,.79,1]], 'gamma-spectrometer': [[0,.79,1]],
+    'nir-spectrometer': [[.53,.79,1]], 'hires-camera': [[-.25,1.36,1]],
+    'laser-altimeter': [[.29,1.36,1]], 'sar-sl': [[1,.92,0]], radiators: [[-1,1,0]],
+    'battery-liion': [[-.52,.67,-1],[0,.67,-1]], 'reaction-wheels': [[.57,.82,-1]],
+    gyroscopes: [[-.52,1.15,-1]], 'ranging-transponder': [[0,1.15,-1]],
+    'obc-moderate': [[.54,1.48,-1]], heaters: [[0,1.51,-1]],
+    'star-tracker': [[.48,2.6,.35]],
+  },
+  'jupiter-system': {
+    'gravity-transponder': [[-.25,.65,-1]], 'battery-liion': [[.19,.65,-1]],
+    'reaction-wheels': [[0,1.18,-1]], gyroscopes: [[.26,1.73,-1]],
+    'obc-radhard': [[-.19,1.73,-1]], heaters: [[.24,2.14,-1]],
+    'microwave-radiometer': [[1,.98,0]], 'particles-plasma': [[.72,2.6,.08]],
+    'star-tracker': [[-.72,2.6,-.08]], 'context-camera': [[0,1.38,1]],
+    'planetary-protection': [[0,1.82,1]],
+  },
+};
+
 export class ProbeModel {
   readonly root: TransformNode;
   private parts = new Map<string, PartNode>();
@@ -68,7 +98,7 @@ export class ProbeModel {
 
   /**
    * Abre (1) ou recolhe (0) os painéis solares. Recolhida, cada asa desce pelo braço junto à lateral e os
-   * painéis ficam empilhados em sanfona (dobras alternadas de 180°); a abertura acontece em sequência, do
+   * painéis ficam empilhados em sanfona (dobras alternadas de 180°); a abertura acontece de forma coordenada, do
    * braço para a ponta, como no desdobramento real.
    */
   setDeployment(fraction: number): void {
@@ -84,11 +114,9 @@ export class ProbeModel {
     }
     for (const wings of this.arrays.values()) {
       for (const { side, hinges } of wings) {
-        const n = hinges.length;
         hinges.forEach((h, k) => {
-          // Cada dobradiça abre numa janela do intervalo total (sequencial com sobreposição)
-          const start = (k / n) * 0.6, end = start + 0.4;
-          const local = Math.max(0, Math.min(1, (this.deployment - start) / (end - start)));
+          // Fases sincronizadas mantêm cada segmento voltado para fora da estrutura.
+          const local = this.deployment;
           const e = local * local * (3 - 2 * local);
           const closed = 1 - e;
           if (k === 0) {
@@ -158,7 +186,7 @@ export class ProbeModel {
     }
     const antennas = byMount('dish').sort((a, b) => b.spec.dimensionsM[0] - a.spec.dimensionsM[0]);
     antennas.forEach(({ inst }, i) => {
-      const pedestalHeight = vault.length ? 0.9 : top.length ? 0.55 : 0;
+      const pedestalHeight = vault.length ? 0.95 : top.length ? 0.55 : 0;
       if (i === 0) set(inst, new Vector3(0, h + pedestalHeight, 0));
       else set(inst, new Vector3(w / 2, bodyHeight * 0.85, -d * 0.2), Vector3.Right());
     });
@@ -182,6 +210,27 @@ export class ProbeModel {
     for (const { inst, spec } of specs) {
       if (out.has(inst.instanceId)) continue;
       set(inst, spec.mount === 'bus' ? Vector3.Zero() : new Vector3(0, bodyHeight * 0.7, d / 2), new Vector3(0, 0, 1));
+    }
+    // Reservas físicas por face. Usar a grade genérica quando há equipamento extra
+    // na mesma face ou um barramento diferente do dimensionado para estas estações.
+    const stations = this.mission && STATIONS[this.mission];
+    if (stations && bus?.id === (this.mission === 'leo-climate' ? 'bus-aluminum' : 'bus-large-tank')) {
+      for (const kind of ['internal', 'nadir', 'side-panel', 'top', 'none'] as const) {
+        const items = byMount(kind);
+        const used = new Map<string, number>();
+        const slots = items.map(({ spec }) => {
+          const index = used.get(spec.id) ?? 0;
+          used.set(spec.id, index + 1);
+          return stations[spec.id]?.[index];
+        });
+        if (slots.some(slot => !slot)) continue;
+        items.forEach(({ inst }, i) => {
+          const [x,y,z] = slots[i]!;
+          const axis = kind === 'side-panel' ? new Vector3(Math.sign(x),0,0)
+            : kind === 'top' ? Vector3.Up() : new Vector3(0,0,kind === 'internal' ? -1 : 1);
+          set(inst, new Vector3(x,y,z), axis);
+        });
+      }
     }
     return out;
   }
@@ -320,6 +369,10 @@ export class ProbeModel {
             -this.bus[1] * Math.sin(azimuth) / Math.sqrt(3),
           );
           if (radial) wing.rotation.y = azimuth;
+          // Afasta o pivô do volume reservado aos instrumentos laterais.
+          const reach = radial ? .52 : .24;
+          const spacer = box('outrigger'+wingId,reach+.10,.10,.10,'titanium',new Vector3(-side*reach/2,0,0));
+          spacer.parent = wing;
           const hinges: TransformNode[] = [];
           const root = new TransformNode(`${instanceId}-hinge${wingId}-0`, s);
           root.parent = wing;
@@ -400,7 +453,8 @@ export class ProbeModel {
         break;
       }
       case 'magnetorquers': {
-        for (let k = 0; k < 3; k++) cyl(`rod${k}`, 0.05, 0.6, 'copper', new Vector3(-0.2 + k * 0.2, 0, -0.06), 0).rotation.z = Math.PI / 2;
+        box('rack',.5,.19,.04,'titanium',new Vector3(0,0,-.02));
+        for (let k = 0; k < 3; k++) cyl(`rod${k}`, 0.05, 0.6, 'copper', new Vector3(0, (k-1)*.06, -0.06), 0).rotation.z = Math.PI / 2;
         break;
       }
       case 'sun-sensor': case 'gnss-receiver': {
@@ -515,6 +569,7 @@ export class ProbeModel {
             detail(strut(`rib${i}-${j}`, new Vector3(Math.cos(a) * a0[0], a0[1], Math.sin(a) * a0[0]), new Vector3(Math.cos(a) * a1[0], a1[1], Math.sin(a) * a1[0]), 0.03, 'carbon'));
           }
         }
+        cyl('support-deck',1.05,.04,'aluminum',new Vector3(0,.02,0));
         // Suporte cônico: 6 barras de titânio do deck ao anel de montagem no verso do refletor
         for (let i = 0; i < 6; i++) {
           const a = (i / 6) * Math.PI * 2, a2 = a + Math.PI / 6;
@@ -567,6 +622,12 @@ export class ProbeModel {
       default:
         box('generic', Math.max(0.2, dx), Math.max(0.2, dy), Math.max(0.2, dz), 'darkSteel');
     }
+    // Sapatas locais ligam as caixas à superfície curva ou chanfrada do chassi.
+    if (spec.mount === 'internal' || spec.mount === 'nadir' || spec.id === 'planetary-protection') {
+      const sign = spec.mount === 'internal' ? -1 : 1;
+      box('foot', .09, .07, .19, 'titanium', new Vector3(0,0,-sign*.025));
+    }
+    if (spec.mount === 'side-panel') box('bracket',.22,.16,.16,'titanium',new Vector3(-.045,0,0));
     return node;
   }
 
@@ -744,6 +805,17 @@ export class ProbeModel {
       const { x, y, z } = point.cell;
       scale = Math.min(1, x / Math.max(1e-6, 2 * extent.x), y / Math.max(1e-6, 2 * extent.y), z / Math.max(1e-6, 2 * extent.z));
     }
+    if (spec.mount === 'dish') {
+      const lift = point.mount.y - this.height;
+      let post = node.getChildMeshes().find(m => m.name.endsWith('-pedestal'));
+      if (!post) {
+        post = tag(MeshBuilder.CreateCylinder(part.instanceId+'-pedestal',{diameter:.25,height:1},this.scene),part.instanceId,spec.id);
+        post.parent = node; post.material = this.mats.get('titanium');
+      }
+      post.setEnabled(point.normal.y > 0);
+      const length = lift > .8 ? .03 : lift + .03;
+      post.scaling.y = Math.max(.03,length); post.position.y = .02 - length/2;
+    }
     node.scaling.setAll(scale);
     node.position.copyFrom(point.mount);
   }
@@ -759,9 +831,10 @@ export class ProbeModel {
         const a = wing.azimuth;
         const tangentX = this.mission === 'jupiter-system' ? Math.sin(a) : 0;
         const tangentZ = this.mission === 'jupiter-system' ? Math.cos(a) : 1;
-        wing.node.position.set(w * (Math.cos(a) - 1) / 2 + tangentX * offset, 0,
-          -d * Math.sin(a) / Math.sqrt(3) + tangentZ * offset);
-        wing.node.scaling.z = Math.min(1, lane * 0.88 / wing.width);
+        const reach = this.mission === 'jupiter-system' ? .52 : .24;
+        wing.node.position.set(w * (Math.cos(a) - 1) / 2 + tangentX * offset + reach*Math.cos(a), 0,
+          -d * Math.sin(a) / Math.sqrt(3) + tangentZ * offset - reach*Math.sin(a));
+        wing.node.scaling.z = arrays.length === 1 ? 1 : Math.min(1, lane * 0.88 / wing.width);
       }
     });
   }

@@ -58,3 +58,18 @@ que uma câmera atravesse uma parede fina em baixa taxa de quadros. São limites
 geometria, não simulação física de colisão com cada peça ou pessoa. As vistas exteriores e orbitais
 não recebem limites de ambientes internos. Os testes exercitam todos os lançadores, rota/reverso,
 18.018 amostras de percurso e alterações extremas de alvo, rotação e zoom.
+
+### Integração das sondas
+
+As configurações de referência usam estações por face e por instância, sem redução de escala
+dos nós dos componentes ou das asas. As dobradiças abrem em fase para evitar que as folhas
+retornem sobre o chassi. Nas combinações personalizadas sem estação específica permanece o
+encaixe adaptativo por células. As dimensões dos modelos são aproximações visuais.
+
+Para repetir a auditoria de superfícies em Linux, a partir de frontend, após npm ci,
+instale numpy e python-fcl==0.7.0.11 num ambiente virtual e execute
+`python scripts/mechanical.py`. O teste usa 41 estados de abertura por sonda,
+exige contato em até 0,01 mm com a estrutura (cofre para a antena joviana) e
+folga mínima de 0,5 mm entre equipamentos independentes. Mantas são materiais.
+A medição entre malhas não certifica a resistência, as linhas de visada, o movimento
+contínuo entre amostras ou a ausência de interferências internas a um mesmo componente.

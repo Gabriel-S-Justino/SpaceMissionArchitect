@@ -125,6 +125,23 @@ describe('sonda recolhida cabe na coifa do lançador', () => {
     scene.dispose();
   });
 
+  it.each(MISSIONS)('preserva a escala e as estações de %s na remontagem', mission => {
+    const { scene, mats } = setup();
+    const probe = new ProbeModel(scene, mats, undefined, mission);
+    const installed = referenceConfig(mission).installed;
+    probe.rebuild(installed);
+    probe.relayout(installed);
+    for (const part of probe.partNodes) {
+      expect(part.node.scaling.asArray(), part.componentId).toEqual([1,1,1]);
+      expect(part.node.position.equals(part.mount)).toBe(true);
+      expect(part.normal.length()).toBeCloseTo(1);
+    }
+    for (const wing of probe.root.getChildTransformNodes(false, n => /-wing\d+$/.test(n.name))) {
+      expect(wing.scaling.z).toBe(1);
+    }
+    scene.dispose();
+  });
+
   it('estendidos, os painéis abrem para fora do barramento', () => {
     const { scene, mats } = setup();
     const probe = new ProbeModel(scene, mats);
