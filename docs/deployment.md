@@ -52,15 +52,22 @@ Em produção as migrações **não** rodam automaticamente. Rode `alembic upgra
 ## Testes
 
 ```bash
-cd frontend && npm run typecheck && npm run lint && npm test     # Vitest (motor, regras, vetores)
-cd frontend && npm run build && npm run test:e2e                 # Playwright/Chromium, fluxo completo
-cd backend && pytest                                              # SQLite temporário
-cd backend && TEST_DATABASE_URL=postgresql://sma:<senha>@localhost:5432/sma_test pytest   # PostgreSQL real
+(cd frontend && npm run typecheck && npm run lint && npm test)     # Vitest (motor, regras, vetores)
+(cd frontend && npx playwright install chromium)                  # navegador para E2E (uma vez)
+(cd frontend && npm run build && npm run test:e2e)                 # Playwright/Chromium
+(cd backend && pytest)                                             # SQLite temporário
+# Para PostgreSQL, configure TEST_DATABASE_URL com credenciais de um banco de teste e execute pytest em backend.
 ```
 
-Variáveis do E2E: `E2E_MISSION` (`leo-climate`, `lunar-he3`, `jupiter-system`), `E2E_URL` (servidor já em execução), `E2E_EXPECT_BACKEND=1` (exige revalidação no servidor), `E2E_HEADED=1`.
+Variáveis do E2E: `E2E_MISSION` (`leo-climate`, `lunar-he3`, `jupiter-system`), `E2E_URL` (servidor já em execução), `E2E_EXPECT_BACKEND=1` (exige revalidação no servidor), `E2E_HEADED=1`, `E2E_CHROMIUM_PATH` (executável Chromium compatível) e `E2E_FAST=1` (renderização por software). Execute cada missão separadamente. O roteiro falha se a missão não alcançar operações orbitais; a execução completa ainda deve ser conferida para cada missão e ambiente.
 
 Os vetores `data/test-vectors/validation-vectors.json` são gerados pelo motor TypeScript (`UPDATE_VECTORS=1 npx vitest run vectors`) e verificados pelos dois lados.
+
+O workflow `.github/workflows/validation.yml` define verificações de frontend, backend, segurança, compilação e testes do experimento Rust/WASM e uma matriz E2E para as três missões em WebGL 2. A presença do arquivo não comprova que o workflow tenha sido executado ou aprovado. O experimento WASM não integra o build de produção.
+
+Nos testes HTTP, cada caso PostgreSQL cria um schema `sma_test_<UUID>` e elimina apenas esse schema ao terminar; o usuário do banco precisa ter permissão para criá-lo e removê-lo. Uma URL SQLite explícita também usa um arquivo temporário isolado, sem abrir o arquivo informado. Use sempre um banco de teste dedicado: falhas abruptas podem deixar schemas temporários para inspeção. O CI inclui um serviço PostgreSQL 16 descartável, executa a migração nesse banco e roda a suíte nele; a execução efetiva deve ser confirmada nos resultados do workflow.
+
+As dependências do backend são fixadas tanto em `backend/requirements.txt` como em `requirements.txt`. A atualização para FastAPI 0.168.3 e Starlette 1.11.1 passou na suíte com SQLite temporário; a compatibilidade com PostgreSQL e com o runtime da Vercel ainda requer validação antes da publicação. O cliente de testes emite aviso de depreciação sobre `httpx`.
 
 ## Deploy na Vercel com Neon
 

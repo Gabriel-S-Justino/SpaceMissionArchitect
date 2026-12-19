@@ -3,7 +3,7 @@
 ```
 data/                     Fonte única de verdade (JSON versionado): fontes, constantes, lançadores,
                           componentes, missões, configuração da simulação, vetores de teste compartilhados
-frontend/                 React + TypeScript estrito + Vite + Babylon.js (WebGL 2)
+frontend/                 React + TypeScript estrito + Vite + Babylon.js (WebGPU ou WebGL 2)
   src/engine/             Motor sem React: física, regras, falhas, ciência, cenas 3D
     catalog/              Importação tipada dos JSON de /data e checagem de integridade
     core/                 SceneManager (Engine único, troca de cenas, perda de contexto, qualidade adaptativa), RNG, unidades

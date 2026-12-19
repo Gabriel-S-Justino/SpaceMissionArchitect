@@ -6,7 +6,7 @@ Três missões: **observação climática em órbita baixa heliossíncrona**, **
 
 ## Tecnologias
 
-- Frontend: React 18, TypeScript estrito, Vite, Babylon.js 7 (WebGL 2), zustand, SCSS, Vitest, Playwright (E2E).
+- Frontend: React 18, TypeScript estrito, Vite, Babylon.js 7 (WebGPU quando disponível, com fallback para WebGL 2), zustand, SCSS, Vitest, Playwright (E2E).
 - Backend: FastAPI, Pydantic 2, SQLAlchemy 2, Alembic, pytest.
 - Dados: PostgreSQL (Neon em produção, Docker Compose localmente). Catálogos científicos versionados em `data/`.
 - Deploy: Vercel (frontend estático + função Python).
@@ -23,6 +23,7 @@ ou, sem Docker, veja [docs/deployment.md](docs/deployment.md). O jogo também ro
 
 - [Arquitetura](docs/architecture.md)
 - [Modelos físicos e limites](docs/physics-model.md)
+- [Medições de desempenho e limites](docs/performance-benchmarks.md)
 - [Fontes científicas e classificação dos dados](docs/scientific-sources.md)
 - [Execução local, banco, testes e deploy](docs/deployment.md)
 - [Estado da implementação](docs/implementation-status.md)

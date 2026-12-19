@@ -19,6 +19,28 @@ it('termina o worker ao cancelar sem armazenar o resultado', async () => {
   expect(terminate).toHaveBeenCalledOnce();
 });
 
+it('não envia trabalho quando o cancelamento ocorre na criação do worker', async () => {
+  const terminate = vi.fn();
+  const postMessage = vi.fn();
+  const job = new AbortController();
+  vi.stubGlobal('Worker', class {
+    constructor() { job.abort(); }
+    terminate = terminate;
+    postMessage = postMessage;
+  });
+  await expect(resolveTimeline(input(30), job.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(postMessage).not.toHaveBeenCalled();
+  expect(terminate).toHaveBeenCalledOnce();
+});
+
+it('não executa fallback se a criação do worker cancela e falha', async () => {
+  const job = new AbortController();
+  vi.stubGlobal('Worker', class {
+    constructor() { job.abort(); throw new Error('worker indisponível'); }
+  });
+  await expect(resolveTimeline(input(31), job.signal)).rejects.toMatchObject({ name: 'AbortError' });
+});
+
 it('mantém as 12 entradas mais recentes inclusive após releitura', async () => {
   const started = vi.fn();
   vi.stubGlobal('Worker', class {
